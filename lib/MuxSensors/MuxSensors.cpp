@@ -1,0 +1,60 @@
+#include "MuxSensors.h"
+#include "Config.h"
+#include "Logger.h"
+
+MuxSensors::MuxSensors(SystemState& state) : _state(state) {}
+
+void MuxSensors::begin() {
+    pinMode(Config::MUX_S0, OUTPUT);
+    pinMode(Config::MUX_S1, OUTPUT);
+    pinMode(Config::MUX_S2, OUTPUT);
+    pinMode(Config::MUX_S3, OUTPUT);
+    pinMode(Config::MUX_PWR, OUTPUT);
+    digitalWrite(Config::MUX_PWR, LOW);
+    Logger::debug("MUX", "Пины мультиплексора инициализированы.");
+}
+
+void MuxSensors::selectChannel(uint8_t ch) {
+    digitalWrite(Config::MUX_S0, ch & 0x01);
+    digitalWrite(Config::MUX_S1, (ch >> 1) & 0x01);
+    digitalWrite(Config::MUX_S2, (ch >> 2) & 0x01);
+    digitalWrite(Config::MUX_S3, (ch >> 3) & 0x01);
+}
+
+int MuxSensors::readFilteredADC(uint8_t ch) {
+    selectChannel(ch);
+    vTaskDelay(pdMS_TO_TICKS(Config::MUX_SETTLE_MS));
+
+    analogRead(Config::MUX_SIG);
+
+    long sum = 0;
+    const uint8_t samples = 10;
+    for (uint8_t i = 0; i < samples; i++) {
+        sum += analogRead(Config::MUX_SIG);
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    return sum / samples;
+}
+
+void MuxSensors::run() {
+    Logger::debug("MUX", "Задача опроса датчиков почвы запущена на ядре %d", xPortGetCoreID());
+
+    while (true) {
+        Logger::debug("MUX", "--- Старт цикла замера почвы ---");
+        digitalWrite(Config::MUX_PWR, HIGH);
+        vTaskDelay(pdMS_TO_TICKS(Config::SENSOR_WARMUP_MS));
+
+        for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+            int raw = readFilteredADC(i);
+            int percent = map(raw, Config::SOIL_DRY_ADC, Config::SOIL_WET_ADC, 0, 100);
+            percent = constrain(percent, 0, 100);
+
+            _state.setSoilMoisture(i, static_cast<uint8_t>(percent));
+            Logger::debug("MUX", "Канал %d (Зона %d): RAW=%d -> Влажность=%d%%", i, i + 1, raw, percent);
+        }
+
+        digitalWrite(Config::MUX_PWR, LOW);
+        Logger::debug("MUX", "Питание датчиков ВЫКЛ. Пауза %lu сек.", Config::SOIL_POLL_INTERVAL_MS / 1000);
+        vTaskDelay(pdMS_TO_TICKS(Config::SOIL_POLL_INTERVAL_MS));
+    }
+}

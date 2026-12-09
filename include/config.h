@@ -23,10 +23,11 @@ namespace Config {
     constexpr uint8_t PUMP_PIN = 18;
     constexpr uint8_t VALVE_PINS[ZONES_COUNT] = {19, 23, 32, 33};
 
-    // Датчик климата I2C (BME280)
-    constexpr uint8_t I2C_SDA = 21;
-    constexpr uint8_t I2C_SCL = 22;
-    constexpr uint8_t BME_ADDR = 0x76; // Иногда бывает 0x77
+    // Датчик климата I2C (SHT31)
+    constexpr uint8_t I2C_SDA  = 21;
+    constexpr uint8_t I2C_SCL  = 22;
+    constexpr uint8_t SHT_ADDR = 0x44;
+
 
     // Калибровка емкостных датчиков (значения АЦП от 0 до 4095)
     constexpr int SOIL_DRY_ADC = 3100; // Сухой воздух
@@ -36,4 +37,13 @@ namespace Config {
     constexpr uint8_t MOISTURE_THRESHOLD = 40;      // Порог включения (%)
     constexpr uint32_t MAX_WATERING_MS   = 120000;  // Защита: макс. полив 2 минуты
     constexpr uint32_t WATERING_COOLDOWN = 600000;  // Пауза после полива 10 минут
+
+    // Интервалы опроса и тайминги (в миллисекундах)
+    constexpr uint32_t SOIL_POLL_INTERVAL_MS    = 5000; // Опрос почвы каждые 5 сек
+    constexpr uint32_t CLIMATE_POLL_INTERVAL_MS = 3000; // Опрос воздуха каждые 3 сек
+    constexpr uint32_t IRRIG_CHECK_INTERVAL_MS  = 1000; // Проверка клапанов каждую 1 сек
+    constexpr uint32_t SENSOR_WARMUP_MS         = 200;  // Прогрев датчиков после подачи питания
+    constexpr uint32_t MUX_SETTLE_MS            = 15;   // Стабилизация сигнала на 10м кабеле
+
+
 }

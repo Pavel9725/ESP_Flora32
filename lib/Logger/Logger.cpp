@@ -1,0 +1,104 @@
+#include "Logger.h"
+#include <cstdarg>
+
+SemaphoreHandle_t Logger::_mutex = nullptr;
+String Logger::_ramBuffer[Config::RAM_LOG_LINES];
+size_t Logger::_ramHead = 0;
+bool Logger::_fsReady = false;
+
+void Logger::begin() {
+    _mutex = xSemaphoreCreateMutex();
+    if (LittleFS.begin(true)) {
+        _fsReady = true;
+        Serial.println("[Logger] Файловая система LittleFS смонтирована.");
+    } else {
+        Serial.println("[Logger] ОШИБКА монтирования LittleFS!");
+    }
+}
+
+void Logger::debug(const char* tag, const char* format, ...) {
+    if (!Config::DEBUG_ENABLED) return;
+
+    char msgBuf[160];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(msgBuf, sizeof(msgBuf), format, args);
+    va_end(args);
+
+    char fullLine[200];
+    snprintf(fullLine, sizeof(fullLine), "[%lu ms][%s] %s", millis(), tag, msgBuf);
+
+    if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50))) {
+        Serial.println(fullLine);
+        _ramBuffer[_ramHead] = String(fullLine);
+        _ramHead = (_ramHead + 1) % Config::RAM_LOG_LINES;
+        xSemaphoreGive(_mutex);
+    }
+}
+
+void Logger::event(const char* eventText) {
+    char line[200];
+    snprintf(line, sizeof(line), "%lu;%s", millis() / 1000, eventText);
+
+    debug("EVENT", "%s", eventText);
+
+    if (!_fsReady) return;
+
+    if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(100))) {
+        rotateHistoryIfNeeded();
+        File file = LittleFS.open("/history.csv", FILE_APPEND);
+        if (file) {
+            file.println(line);
+            file.close();
+        }
+        xSemaphoreGive(_mutex);
+    }
+}
+
+void Logger::rotateHistoryIfNeeded() {
+    File file = LittleFS.open("/history.csv", FILE_READ);
+    if (!file) return;
+    size_t size = file.size();
+    file.close();
+
+    if (size >= Config::MAX_HISTORY_SIZE) {
+        LittleFS.remove("/history_old.csv");
+        LittleFS.rename("/history.csv", "/history_old.csv");
+    }
+}
+
+String Logger::getDebugLogs() {
+    String result;
+    if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(100))) {
+        for (size_t i = 0; i < Config::RAM_LOG_LINES; i++) {
+            size_t idx = (_ramHead + i) % Config::RAM_LOG_LINES;
+            if (_ramBuffer[idx].length() > 0) {
+                result += _ramBuffer[idx] + "\n";
+            }
+        }
+        xSemaphoreGive(_mutex);
+    }
+    return result;
+}
+
+String Logger::getWateringHistory() {
+    String result;
+    if (!_fsReady) return "FS Error";
+    if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(200))) {
+        File file = LittleFS.open("/history.csv", FILE_READ);
+        if (file) {
+            result = file.readString();
+            file.close();
+        }
+        xSemaphoreGive(_mutex);
+    }
+    return result;
+}
+
+void Logger::clearHistory() {
+    if (_fsReady && _mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(100))) {
+        LittleFS.remove("/history.csv");
+        LittleFS.remove("/history_old.csv");
+        xSemaphoreGive(_mutex);
+    }
+}

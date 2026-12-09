@@ -1,0 +1,96 @@
+#include "IrrigationManager.h"
+#include "Logger.h"
+
+IrrigationManager::IrrigationManager(SystemState& state) : _state(state) {}
+
+void IrrigationManager::begin() {
+    pinMode(Config::PUMP_PIN, OUTPUT);
+    digitalWrite(Config::PUMP_PIN, LOW);
+
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+        pinMode(Config::VALVE_PINS[i], OUTPUT);
+        digitalWrite(Config::VALVE_PINS[i], LOW);
+    }
+    Logger::debug("IRRIG", "Насос и %d клапанов инициализированы (состояние: ВЫКЛ).", Config::ZONES_COUNT);
+}
+
+void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
+    if (_valveOpen[zone] != open) {
+        _valveOpen[zone] = open;
+        digitalWrite(Config::VALVE_PINS[zone], open ? HIGH : LOW);
+
+        char eventMsg[120];
+        snprintf(eventMsg, sizeof(eventMsg), "Зона %d;Клапан %s;%s",
+                 zone + 1, open ? "ОТКРЫТ" : "ЗАКРЫТ", reason);
+        Logger::event(eventMsg);
+    }
+}
+
+void IrrigationManager::updatePump() {
+    bool anyOpen = false;
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+        if (_valveOpen[i]) anyOpen = true;
+    }
+
+    if (anyOpen != _state.isPumpActive()) {
+        digitalWrite(Config::PUMP_PIN, anyOpen ? HIGH : LOW);
+        _state.setPumpState(anyOpen);
+        Logger::debug("IRRIG", "Состояние насоса изменено: %s", anyOpen ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН");
+    }
+}
+
+void IrrigationManager::run() {
+    Logger::debug("IRRIG", "Задача управления поливом запущена на ядре %d", xPortGetCoreID());
+
+    while (true) {
+        // Ждём первого реального замера датчиков почвы, чтобы не сработать по стартовым нулям
+        if (!_state.isSoilReady()) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+
+        uint32_t now = millis();
+
+        for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+            uint8_t moisture = _state.getSoilMoisture(i);
+
+            if (_valveOpen[i]) {
+                uint32_t elapsed = now - _wateringStart[i];
+                bool wetEnough = moisture >= (Config::MOISTURE_THRESHOLD + 10);
+                bool timeout   = elapsed >= Config::MAX_WATERING_MS;
+
+                if (wetEnough) {
+                    char reason[64];
+                    snprintf(reason, sizeof(reason), "Достигнута влажность %d%% (за %lu сек)", moisture, elapsed / 1000);
+                    setValve(i, false, reason);
+                    _lastWatered[i] = now;
+                } else if (timeout) {
+                    char reason[64];
+                    snprintf(reason, sizeof(reason), "АВАРИЙНЫЙ ТАЙМАУТ (%lu сек), влажность %d%%", elapsed / 1000, moisture);
+                    setValve(i, false, reason);
+                    _lastWatered[i] = now;
+                } else {
+                    Logger::debug("IRRIG", "Зона %d поливается (%lu/%lu сек), влажность: %d%%",
+                                  i + 1, elapsed / 1000, Config::MAX_WATERING_MS / 1000, moisture);
+                }
+            } else {
+                bool tooDry = moisture < Config::MOISTURE_THRESHOLD;
+                bool cooled = (_lastWatered[i] == 0) || ((now - _lastWatered[i]) >= Config::WATERING_COOLDOWN);
+
+                if (tooDry && cooled) {
+                    char reason[64];
+                    snprintf(reason, sizeof(reason), "Низкая влажность: %d%% (порог %d%%)", moisture, Config::MOISTURE_THRESHOLD);
+                    setValve(i, true, reason);
+                    _wateringStart[i] = now;
+                } else if (tooDry && !cooled) {
+                    uint32_t waitLeft = (Config::WATERING_COOLDOWN - (now - _lastWatered[i])) / 1000;
+                    Logger::debug("IRRIG", "Зона %d сухая (%d%%), пауза впитывания (осталось %lu сек)",
+                                  i + 1, moisture, waitLeft);
+                }
+            }
+        }
+
+        updatePump();
+        vTaskDelay(pdMS_TO_TICKS(Config::IRRIG_CHECK_INTERVAL_MS));
+    }
+}

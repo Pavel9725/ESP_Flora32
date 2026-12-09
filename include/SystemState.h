@@ -8,10 +8,11 @@ public:
         _mutex = xSemaphoreCreateMutex();
     }
 
-    // --- Влажность почвы (в процентах 0..100) ---
+    // --- Влажность почвы ---
     void setSoilMoisture(uint8_t zone, uint8_t percent) {
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
             _soilPercent[zone] = percent;
+            _soilReady = true;
             xSemaphoreGive(_mutex);
         }
     }
@@ -25,7 +26,16 @@ public:
         return val;
     }
 
-    // --- Климат воздуха (температура и влажность) ---
+    bool isSoilReady() {
+        bool ready = false;
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            ready = _soilReady;
+            xSemaphoreGive(_mutex);
+        }
+        return ready;
+    }
+
+    // --- Климат воздуха ---
     void setClimate(float temp, float hum) {
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
             _airTemp = temp;
@@ -59,28 +69,11 @@ public:
         return state;
     }
 
-    // --- Задел для ручного полива (с телефона или Serial) ---
-    void setManualWatering(uint8_t zone, uint32_t durationMs) {
-        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            _manualEndTime[zone] = (durationMs > 0) ? (millis() + durationMs) : 0;
-            xSemaphoreGive(_mutex);
-        }
-    }
-
-    uint32_t getManualEndTime(uint8_t zone) {
-        uint32_t endTime = 0;
-        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            endTime = _manualEndTime[zone];
-            xSemaphoreGive(_mutex);
-        }
-        return endTime;
-    }
-
 private:
     SemaphoreHandle_t _mutex = nullptr;
     uint8_t _soilPercent[Config::ZONES_COUNT] = {0};
+    bool _soilReady = false;
     float _airTemp = 0.0f;
     float _airHum = 0.0f;
     bool _pumpActive = false;
-    uint32_t _manualEndTime[Config::ZONES_COUNT] = {0};
 };
