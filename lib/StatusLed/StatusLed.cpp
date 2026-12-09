@@ -9,8 +9,7 @@ void StatusLed::begin() {
     _strip.setBrightness(Config::LED_BRIGHTNESS);
     _strip.clear();
     _strip.show();
-    Logger::debug("LED", "Адресная лента инициализирована (пин %d, диодов: %d).",
-                  Config::LED_PIN, Config::LED_COUNT);
+    Logger::debug("LED", "Адресная лента инициализирована (пин %d, диодов: %d).", Config::LED_PIN, Config::LED_COUNT);
 }
 
 void StatusLed::run() {
@@ -19,12 +18,8 @@ void StatusLed::run() {
     while (true) {
         _blinkState = !_blinkState; // Переключаем фазу мигания каждые 250 мс
 
-        // 0-й светодиод: Статус системы (мигает зелёным — контроллер жив)
-        if (_blinkState) {
-            _strip.setPixelColor(0, _strip.Color(0, 255, 0));
-        } else {
-            _strip.setPixelColor(0, _strip.Color(0, 40, 0));
-        }
+        // 0-й светодиод: Статус системы (ровный зелёный — система работает штатно)
+        _strip.setPixelColor(0, _strip.Color(0, 255, 0));
 
         // 1-й светодиод: Статус насоса (синий — качает, выкл — стоит)
         if (_state.isPumpActive()) {
