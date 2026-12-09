@@ -69,9 +69,28 @@ public:
         return state;
     }
 
+    // --- Статус клапанов ---
+    void setValveState(uint8_t zone, bool active) {
+        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            _valveActive[zone] = active;
+            xSemaphoreGive(_mutex);
+        }
+    }
+
+    bool isValveActive(uint8_t zone) {
+        bool state = false;
+        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            state = _valveActive[zone];
+            xSemaphoreGive(_mutex);
+        }
+        return state;
+    }
+
+
 private:
     SemaphoreHandle_t _mutex = nullptr;
     uint8_t _soilPercent[Config::ZONES_COUNT] = {0};
+    bool _valveActive[Config::ZONES_COUNT] = {false};
     bool _soilReady = false;
     float _airTemp = 0.0f;
     float _airHum = 0.0f;

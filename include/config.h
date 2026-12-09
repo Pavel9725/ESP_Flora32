@@ -47,5 +47,12 @@ namespace Config {
     constexpr uint32_t SENSOR_WARMUP_MS         = 200;  // Прогрев датчиков после подачи питания
     constexpr uint32_t MUX_SETTLE_MS            = 15;   // Стабилизация сигнала на 10м кабеле
 
+    // Адресная светодиодная лента
+    constexpr uint8_t LED_PIN            = 4;   // Свободный безопасный пин
+    constexpr uint8_t LED_COUNT          = 6;   // 0: Система, 1: Насос, 2..5: Грядки 1..4
+    constexpr uint8_t LED_BRIGHTNESS     = 40;  // Яркость (0..255), 40 достаточно и не слепит
+    constexpr uint32_t LED_UPDATE_MS     = 250; // Обновление анимации 4 раза в секунду
+
+
 
 }

@@ -18,6 +18,7 @@ void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
     if (_valveOpen[zone] != open) {
         _valveOpen[zone] = open;
         digitalWrite(Config::VALVE_PINS[zone], open ? HIGH : LOW);
+        _state.setValveState(zone, open);
 
         char eventMsg[120];
         snprintf(eventMsg, sizeof(eventMsg), "Зона %d;Клапан %s;%s",
