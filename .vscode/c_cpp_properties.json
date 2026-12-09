@@ -8,8 +8,13 @@
         {
             "name": "PlatformIO",
             "includePath": [
-                "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/include",
                 "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/src",
+                "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit BME280 Library",
+                "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit Unified Sensor",
+                "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit BusIO",
+                "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPI/src",
+                "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
+                "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/include",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/cores/esp32",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32-esp32-libs/dio_qspi/include",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32-esp32-libs/include/esp_libc/platform_include",
@@ -428,7 +433,6 @@
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/RainMaker/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SD/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SD_MMC/src",
-                "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPI/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPIFFS/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SimpleBLE/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Ticker/src",
@@ -437,15 +441,19 @@
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WiFi/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WiFiProv/src",
-                "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
                 "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Zigbee/src",
                 ""
             ],
             "browse": {
                 "limitSymbolsToIncludedHeaders": true,
                 "path": [
-                    "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/include",
                     "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/src",
+                    "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit BME280 Library",
+                    "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit Unified Sensor",
+                    "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/.pio/libdeps/esp32dev/Adafruit BusIO",
+                    "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPI/src",
+                    "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
+                    "c:/Users/Grigorev.P/Documents/PlatformIO/Projects/ESP_Flora32/include",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/cores/esp32",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32-esp32-libs/dio_qspi/include",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32-esp32-libs/include/esp_libc/platform_include",
@@ -864,7 +872,6 @@
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/RainMaker/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SD/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SD_MMC/src",
-                    "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPI/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SPIFFS/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/SimpleBLE/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Ticker/src",
@@ -873,7 +880,6 @@
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WebServer/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WiFi/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/WiFiProv/src",
-                    "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src",
                     "C:/Users/Grigorev.P/.platformio/packages/framework-arduinoespressif32/libraries/Zigbee/src",
                     ""
                 ]
