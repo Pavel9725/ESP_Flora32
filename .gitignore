@@ -1,0 +1,39 @@
+# --- PlatformIO ---
+.pio/
+.pioenvs/
+.piolibdeps/
+.clang_complete
+.gcc-flags.json
+
+# --- Скомпилированные файлы
+*.o
+*.obj
+*.exe
+*.out
+*.a
+*.lib
+*.so
+*.dylib
+*.elf
+*.bin
+*.hex
+*.map
+
+# --- Отладка ---
+*.pdb
+*.dSYM/
+core
+vgcore.*
+
+
+
+# --- Секреты ---
+.env
+.env.*
+
+# --- Логи ---
+*.log
+
+# --- ОС ---
+.DS_Store
+Thumbs.db
