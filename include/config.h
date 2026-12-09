@@ -34,9 +34,11 @@ namespace Config {
     constexpr int SOIL_WET_ADC = 1300; // В стакане с водой
 
     // Настройки автополива
-    constexpr uint8_t MOISTURE_THRESHOLD = 40;      // Порог включения (%)
-    constexpr uint32_t MAX_WATERING_MS   = 120000;  // Защита: макс. полив 2 минуты
-    constexpr uint32_t WATERING_COOLDOWN = 600000;  // Пауза после полива 10 минут
+    constexpr uint8_t MOISTURE_START_PERCENT = 40;     // Включаем полив, если влажность ниже (%)
+    constexpr uint8_t MOISTURE_STOP_PERCENT  = 70;     // Выключаем полив, когда достигли (%)
+    constexpr uint32_t MAX_WATERING_MS       = 120000; // Защита: макс. полив 2 минуты
+    constexpr uint32_t WATERING_COOLDOWN     = 600000; // Пауза после полива 10 минут
+
 
     // Интервалы опроса и тайминги (в миллисекундах)
     constexpr uint32_t SOIL_POLL_INTERVAL_MS    = 5000; // Опрос почвы каждые 5 сек

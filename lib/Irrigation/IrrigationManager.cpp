@@ -11,7 +11,7 @@ void IrrigationManager::begin() {
         pinMode(Config::VALVE_PINS[i], OUTPUT);
         digitalWrite(Config::VALVE_PINS[i], LOW);
     }
-    Logger::debug("IRRIG", "Насос и %d клапанов инициализированы (состояние: ВЫКЛ).", Config::ZONES_COUNT);
+    Logger::debug("IRRIG", "Насос и %d клапан-а/ов инициализированы (состояние: ВЫКЛ).", Config::ZONES_COUNT);
 }
 
 void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
@@ -56,7 +56,7 @@ void IrrigationManager::run() {
 
             if (_valveOpen[i]) {
                 uint32_t elapsed = now - _wateringStart[i];
-                bool wetEnough = moisture >= (Config::MOISTURE_THRESHOLD + 10);
+                bool wetEnough = moisture >= Config::MOISTURE_STOP_PERCENT;
                 bool timeout   = elapsed >= Config::MAX_WATERING_MS;
 
                 if (wetEnough) {
@@ -74,12 +74,12 @@ void IrrigationManager::run() {
                                   i + 1, elapsed / 1000, Config::MAX_WATERING_MS / 1000, moisture);
                 }
             } else {
-                bool tooDry = moisture < Config::MOISTURE_THRESHOLD;
+                bool tooDry = moisture < Config::MOISTURE_START_PERCENT;
                 bool cooled = (_lastWatered[i] == 0) || ((now - _lastWatered[i]) >= Config::WATERING_COOLDOWN);
 
                 if (tooDry && cooled) {
                     char reason[64];
-                    snprintf(reason, sizeof(reason), "Низкая влажность: %d%% (порог %d%%)", moisture, Config::MOISTURE_THRESHOLD);
+                    snprintf(reason, sizeof(reason), "Низкая влажность: %d%% (порог %d%%)", moisture, Config::MOISTURE_START_PERCENT);
                     setValve(i, true, reason);
                     _wateringStart[i] = now;
                 } else if (tooDry && !cooled) {
