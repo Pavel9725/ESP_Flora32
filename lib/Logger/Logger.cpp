@@ -27,7 +27,7 @@ void Logger::debug(const char* tag, const char* format, ...) {
     va_end(args);
 
     char fullLine[200];
-    snprintf(fullLine, sizeof(fullLine), "[%lu ms][%s] %s", (unsigned long long)Time::uptimeMs(), tag, msgBuf);
+    snprintf(fullLine, sizeof(fullLine), "[%llu ms][%s] %s", (unsigned long long)Time::uptimeMs(), tag, msgBuf);
     Serial.println(fullLine);
 
     if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50))) {

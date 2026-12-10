@@ -70,7 +70,7 @@ void IrrigationManager::run() {
     Logger::debug("IRRIG", "Задача управления поливом запущена на ядре %d", xPortGetCoreID());
 
     while (true) {
-        // Ждём первого реального замера датчиков почвы, чтобы не сработать по стартовым нулям
+        // Ждём первого реального замера датчиков почвы
         if (!_state.isSoilReady()) {
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
@@ -79,20 +79,20 @@ void IrrigationManager::run() {
         uint32_t now = millis();
 
         for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+            
+            // БЕЗОПАСНОСТЬ: проверяем датчик ДО любых действий с клапаном
+            if (_state.isSoilFault(i)) {
+                if (_valveOpen[i]) {
+                    setValve(i, false, "Датчик неисправен — аварийное закрытие");
+                    _lastWatered[i] = millis();
+                }
+                continue;  // пропускаем зону полностью
+            }
+
             uint8_t moisture = _state.getSoilMoisture(i);
 
             if (_valveOpen[i]) {
                 uint32_t elapsed = now - _wateringStart[i];
-
-            // БЕЗОПАСНОСТЬ: неисправный датчик — не поливаем, клапан закрываем
-            if (_state.isSoilFault(i)) {
-                if (_valveOpen[i]) {
-                    setValve(i, false, "Датчик неисправен — аварийное закрытие");
-                    _lastWatered[i] = millis();  // пауза перед следующей попыткой
-                }
-                continue;  // пропускаем принятие решений по этой зоне
-            }
-
                 bool wetEnough = moisture >= Config::MOISTURE_STOP_PERCENT;
                 bool timeout   = elapsed >= Config::MAX_WATERING_MS;
 
