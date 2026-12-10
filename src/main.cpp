@@ -6,6 +6,7 @@
 #include "ClimateSensor.h"
 #include "IrrigationManager.h"
 #include "StatusLed.h"
+#include "Calibration.h"
 
 SystemState state;
 MuxSensors soilTask(state);
@@ -19,7 +20,9 @@ void setup() {
 
     Logger::begin();
     Logger::debug("SYS", "Запуск системы. Активных ядер ESP32: %d", ESP.getChipCores());
-
+    Logger::event("BOOT");
+    
+    Calibration::loadAll();
     state.init();
     soilTask.begin();
     irrigationTask.begin();
@@ -36,4 +39,25 @@ void setup() {
     vTaskDelete(NULL);
 }
 
-void loop() {}
+void loop() {
+    // ВРЕМЕННО: простой интерфейс калибровки через Serial
+    if (Serial.available()) {
+        String cmd = Serial.readStringUntil('\n');
+        cmd.trim();
+        
+        // Формат команды: C <зона> <dry> <wet>
+        // Пример: C 0 3050 1250 (калибрует зону 1)
+        if (cmd.startsWith("C")) {
+            int zone, dry, wet;
+            if (sscanf(cmd.c_str(), "C %d %d %d", &zone, &dry, &wet) == 3) {
+                if (zone >= 0 && zone < Config::ZONES_COUNT) {
+                    if (Calibration::save(zone, dry, wet)) {
+                        Serial.printf("Зона %d успешно откалибрована.\n", zone + 1);
+                    } else {
+                        Serial.println("Ошибка калибровки (см. лог).");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -97,12 +97,12 @@ void IrrigationManager::run() {
                 bool timeout   = elapsed >= Config::MAX_WATERING_MS;
 
                 if (wetEnough) {
-                    char reason[64];
+                    char reason[128];
                     snprintf(reason, sizeof(reason), "Достигнута влажность %d%% (за %lu сек)", moisture, elapsed / 1000);
                     setValve(i, false, reason);
                     _lastWatered[i] = now;
                 } else if (timeout) {
-                    char reason[64];
+                    char reason[128];
                     snprintf(reason, sizeof(reason), "АВАРИЙНЫЙ ТАЙМАУТ (%lu сек), влажность %d%%", elapsed / 1000, moisture);
                     setValve(i, false, reason);
                     _lastWatered[i] = now;
@@ -115,7 +115,7 @@ void IrrigationManager::run() {
                 bool cooled = (_lastWatered[i] == 0) || ((now - _lastWatered[i]) >= Config::WATERING_COOLDOWN);
 
                 if (tooDry && cooled) {
-                    char reason[64];
+                    char reason[128];
                     snprintf(reason, sizeof(reason), "Низкая влажность: %d%% (порог %d%%)", moisture, Config::MOISTURE_START_PERCENT);
                     setValve(i, true, reason);
                     _wateringStart[i] = now;

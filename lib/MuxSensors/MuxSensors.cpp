@@ -1,6 +1,7 @@
 #include "MuxSensors.h"
 #include "Config.h"
 #include "Logger.h"
+#include "Calibration.h"
 
 MuxSensors::MuxSensors(SystemState& state) : _state(state) {}
 
@@ -28,13 +29,13 @@ int MuxSensors::readFilteredADC(uint8_t ch) {
     // «Холостое» чтение — сброс sample-and-hold после переключения канала
     analogRead(Config::MUX_SIG);
 
-    // Собираем N замеров без паузы (ADC не требует)
+    // Собираем N замеров без паузы
     int values[Config::MUX_SAMPLES];
     for (uint8_t i = 0; i < Config::MUX_SAMPLES; i++) {
         values[i] = analogRead(Config::MUX_SIG);
     }
 
-    // Сортировка вставками (11 элементов — быстро, ~55 сравнений)
+    // Сортировка вставками
     for (uint8_t i = 1; i < Config::MUX_SAMPLES; i++) {
         int key = values[i];
         int j = i - 1;
@@ -60,17 +61,25 @@ void MuxSensors::run() {
         for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
             int raw = readFilteredADC(i);
 
-            // Валидация: датчик в рабочем диапазоне?
-            if (raw < Config::SOIL_RAW_MIN_VALID || raw > Config::SOIL_RAW_MAX_VALID) {
+            // Проверка: зона откалибрована?
+            if (!Calibration::isValid(i)) {
                 _state.setSoilFault(i, true);
-                Logger::debug("MUX", "Зона %d: RAW=%d вне [%d..%d] — ДАТЧИК НЕИСПРАВЕН", i + 1, raw, 
-                    Config::SOIL_RAW_MIN_VALID, Config::SOIL_RAW_MAX_VALID);
+                Logger::debug("MUX", "Зона %d: НЕТ КАЛИБРОВКИ — полив запрещён", i + 1);
                 continue;
             }
 
-            _state.setSoilFault(i, false);  // датчик вернулся в норму — снимаем флаг
+            // Проверка: датчик не сломан?
+            if (raw < Config::SOIL_RAW_MIN_VALID || raw > Config::SOIL_RAW_MAX_VALID) {
+                _state.setSoilFault(i, true);
+                Logger::debug("MUX", "Зона %d: RAW=%d вне [%d..%d] — ДАТЧИК НЕИСПРАВЕН",
+                            i + 1, raw, Config::SOIL_RAW_MIN_VALID, Config::SOIL_RAW_MAX_VALID);
+                continue;
+            }
 
-            int percent = map(raw, Config::SOIL_DRY_ADC, Config::SOIL_WET_ADC, 0, 100);
+            _state.setSoilFault(i, false);
+
+            // Перевод в проценты с ИНДИВИДУАЛЬНОЙ калибровкой зоны
+            int percent = map(raw, Calibration::getDry(i), Calibration::getWet(i), 0, 100);
             percent = constrain(percent, 0, 100);
 
             _state.setSoilMoisture(i, static_cast<uint8_t>(percent));

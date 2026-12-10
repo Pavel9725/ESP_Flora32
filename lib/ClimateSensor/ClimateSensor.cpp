@@ -61,6 +61,10 @@ void ClimateSensor::run() {
                 }
             } else {
                 // Хоть один канал жив — счётчик сбрасывается
+                if (_consecutiveErrors >= Config::CLIMATE_MAX_ERRORS) {
+                    // Были в аварии, теперь восстановились
+                    Logger::event("ДАТЧИК КЛИМАТА ВОССТАНОВЛЕН");
+                }
                 _consecutiveErrors = 0;
             }
         }
