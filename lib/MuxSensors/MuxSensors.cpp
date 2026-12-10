@@ -25,15 +25,28 @@ int MuxSensors::readFilteredADC(uint8_t ch) {
     selectChannel(ch);
     vTaskDelay(pdMS_TO_TICKS(Config::MUX_SETTLE_MS));
 
+    // «Холостое» чтение — сброс sample-and-hold после переключения канала
     analogRead(Config::MUX_SIG);
 
-    long sum = 0;
-    const uint8_t samples = 10;
-    for (uint8_t i = 0; i < samples; i++) {
-        sum += analogRead(Config::MUX_SIG);
-        vTaskDelay(pdMS_TO_TICKS(2));
+    // Собираем N замеров без паузы (ADC не требует)
+    int values[Config::MUX_SAMPLES];
+    for (uint8_t i = 0; i < Config::MUX_SAMPLES; i++) {
+        values[i] = analogRead(Config::MUX_SIG);
     }
-    return sum / samples;
+
+    // Сортировка вставками (11 элементов — быстро, ~55 сравнений)
+    for (uint8_t i = 1; i < Config::MUX_SAMPLES; i++) {
+        int key = values[i];
+        int j = i - 1;
+        while (j >= 0 && values[j] > key) {
+            values[j + 1] = values[j];
+            j--;
+        }
+        values[j + 1] = key;
+    }
+
+    // Медиана — центральный элемент отсортированного массива
+    return values[Config::MUX_SAMPLES / 2];
 }
 
 void MuxSensors::run() {

@@ -52,6 +52,7 @@ namespace Config {
     constexpr uint32_t IRRIG_CHECK_INTERVAL_MS  = 1000; // Проверка клапанов каждую 1 сек
     constexpr uint32_t SENSOR_WARMUP_MS         = 200;  // Прогрев датчиков после подачи питания
     constexpr uint32_t MUX_SETTLE_MS            = 15;   // Стабилизация сигнала на 10м кабеле
+    constexpr uint8_t MUX_SAMPLES               = 11;   // нечётное для медианы
 
     // Адресная светодиодная лента
     constexpr uint8_t LED_PIN            = 4;   // Свободный безопасный пин
