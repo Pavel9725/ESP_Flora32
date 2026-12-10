@@ -37,6 +37,12 @@ void StatusLed::run() {
                 _strip.setPixelColor(ledIndex, _strip.Color(50, 50, 50));
                 continue;
             }
+            
+            //датчик неисправен — красный мигающий
+            if (_state.isSoilFault(i)) {
+                _strip.setPixelColor(ledIndex, _blinkState ? _strip.Color(255, 0, 0) : _strip.Color(40, 0, 0));
+                continue;
+            }   
 
             if (_state.isValveActive(i)) {
                 // Идёт полив: мигающий ярко-синий

@@ -27,17 +27,23 @@ namespace Config {
     constexpr uint8_t I2C_SDA  = 21;
     constexpr uint8_t I2C_SCL  = 22;
     constexpr uint8_t SHT_ADDR = 0x44;
+    constexpr uint8_t CLIMATE_MAX_ERRORS = 3;   // 3 подряд NaN = датчик мёртв
 
 
     // Калибровка емкостных датчиков (значения АЦП от 0 до 4095)
     constexpr int SOIL_DRY_ADC = 3100; // Сухой воздух
     constexpr int SOIL_WET_ADC = 1300; // В стакане с водой
+    constexpr int SOIL_RAW_MIN_VALID = 200;    // ниже — Обрыв/КЗ
+    constexpr int SOIL_RAW_MAX_VALID = 4000;   // выше — Обрыв/КЗ/помеха
 
     // Настройки автополива
     constexpr uint8_t MOISTURE_START_PERCENT = 40;     // Включаем полив, если влажность ниже (%)
     constexpr uint8_t MOISTURE_STOP_PERCENT  = 70;     // Выключаем полив, когда достигли (%)
     constexpr uint32_t MAX_WATERING_MS       = 120000; // Защита: макс. полив 2 минуты
     constexpr uint32_t WATERING_COOLDOWN     = 600000; // Пауза после полива 10 минут
+
+    // Время задержки включения наноса после открытия клапана
+    constexpr uint32_t PUMP_START_DELAY_MS = 300;  // клапан открывается ~100–300 мс
 
 
     // Интервалы опроса и тайминги (в миллисекундах)

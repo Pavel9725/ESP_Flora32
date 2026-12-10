@@ -12,7 +12,6 @@ public:
     void setSoilMoisture(uint8_t zone, uint8_t percent) {
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
             _soilPercent[zone] = percent;
-            _soilReady = true;
             xSemaphoreGive(_mutex);
         }
     }
@@ -26,30 +25,87 @@ public:
         return val;
     }
 
+    void setSoilCycleComplete() {
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            _soilCycleComplete = true;
+            xSemaphoreGive(_mutex);
+        }
+    }
+
     bool isSoilReady() {
         bool ready = false;
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            ready = _soilReady;
+            ready = _soilCycleComplete;
             xSemaphoreGive(_mutex);
         }
         return ready;
     }
 
     // --- Климат воздуха ---
-    void setClimate(float temp, float hum) {
+    void setTemperature(float t) {
+    if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+        _airTemp = t;
+        _tempValid = true;
+        xSemaphoreGive(_mutex);
+    }
+    }
+
+    void setHumidity(float h) {
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            _airTemp = temp;
-            _airHum = hum;
+            _airHum = h;
+            _humValid = true;
             xSemaphoreGive(_mutex);
         }
     }
 
-    void getClimate(float& temp, float& hum) {
+    // Вызывается, когда ОБА канала вернули NaN N раз подряд
+    void invalidateClimate() {
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            _tempValid = false;
+            _humValid = false;
+            _climateValid = false;
+            xSemaphoreGive(_mutex);
+        }
+    }
+
+    // Возвращает true, если оба канала валидны
+    bool isClimateValid() {
+        bool v = false;
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            v = _tempValid && _humValid;
+            xSemaphoreGive(_mutex);
+        }
+        return v;
+    }
+
+    bool isTemperatureValid() {
+        bool v = false;
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            v = _tempValid;
+            xSemaphoreGive(_mutex);
+        }
+        return v;
+    }
+
+    bool isHumidityValid() {
+        bool v = false;
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            v = _humValid;
+            xSemaphoreGive(_mutex);
+        }
+        return v;
+    }
+
+    // Возвращает статус: можно ли доверять значениям
+    bool getClimate(float& temp, float& hum) {
+        bool valid = false;
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
             temp = _airTemp;
             hum = _airHum;
+            valid = _tempValid && _humValid;
             xSemaphoreGive(_mutex);
         }
+        return valid;
     }
 
     // --- Статус насоса ---
@@ -85,14 +141,35 @@ public:
         }
         return state;
     }
+    
+    // Установка флага неисправности датчиков влажности почвы
+    void setSoilFault(uint8_t zone, bool fault) {
+    if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
+        _soilFault[zone] = fault;
+        xSemaphoreGive(_mutex);
+    }
+    }
+
+    bool isSoilFault(uint8_t zone) {
+        bool f = false;
+        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            f = _soilFault[zone];
+            xSemaphoreGive(_mutex);
+        }
+        return f;
+    }
 
 
 private:
     SemaphoreHandle_t _mutex = nullptr;
     uint8_t _soilPercent[Config::ZONES_COUNT] = {0};
     bool _valveActive[Config::ZONES_COUNT] = {false};
-    bool _soilReady = false;
+    bool _soilFault[Config::ZONES_COUNT] = {false};
+    bool _soilCycleComplete = false;
     float _airTemp = 0.0f;
     float _airHum = 0.0f;
+    bool _tempValid = false;
+    bool _humValid = false;
+    bool _climateValid = false; 
     bool _pumpActive = false;
 };

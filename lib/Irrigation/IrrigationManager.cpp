@@ -17,6 +17,11 @@ void IrrigationManager::begin() {
 void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
     if (_valveOpen[zone] != open) {
         _valveOpen[zone] = open;
+        
+         if (open) {
+            _valveOpenedAt[zone] = millis();   // ← запомнили момент открытия
+        }
+
         digitalWrite(Config::VALVE_PINS[zone], open ? HIGH : LOW);
         _state.setValveState(zone, open);
 
@@ -28,15 +33,36 @@ void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
 }
 
 void IrrigationManager::updatePump() {
+    uint32_t now = millis();
     bool anyOpen = false;
+    bool anyReadyToStart = false;   // есть клапан, открытый достаточно давно
+
     for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
-        if (_valveOpen[i]) anyOpen = true;
+        if (_valveOpen[i]) {
+            anyOpen = true;
+            if (now - _valveOpenedAt[i] >= Config::PUMP_START_DELAY_MS) {
+                anyReadyToStart = true;
+            }
+        }
     }
 
-    if (anyOpen != _state.isPumpActive()) {
-        digitalWrite(Config::PUMP_PIN, anyOpen ? HIGH : LOW);
-        _state.setPumpState(anyOpen);
-        Logger::debug("IRRIG", "Состояние насоса изменено: %s", anyOpen ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН");
+    bool currentlyOn = _state.isPumpActive();
+    bool shouldRun;
+
+    if (currentlyOn) {
+        // Насос уже качает — держим, пока есть хоть один открытый клапан
+        shouldRun = anyOpen;
+    } else {
+        // Насос выключен — запускаем только когда клапан успел открыться
+        shouldRun = anyReadyToStart;
+    }
+
+    if (shouldRun != currentlyOn) {
+        digitalWrite(Config::PUMP_PIN, shouldRun ? HIGH : LOW);
+        _state.setPumpState(shouldRun);
+        Logger::debug("IRRIG", "Насос: %s (открыто клапанов: %d)",
+                      shouldRun ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН",
+                      (int)anyOpen);
     }
 }
 
@@ -57,6 +83,16 @@ void IrrigationManager::run() {
 
             if (_valveOpen[i]) {
                 uint32_t elapsed = now - _wateringStart[i];
+
+            // БЕЗОПАСНОСТЬ: неисправный датчик — не поливаем, клапан закрываем
+            if (_state.isSoilFault(i)) {
+                if (_valveOpen[i]) {
+                    setValve(i, false, "Датчик неисправен — аварийное закрытие");
+                    _lastWatered[i] = millis();  // пауза перед следующей попыткой
+                }
+                continue;  // пропускаем принятие решений по этой зоне
+            }
+
                 bool wetEnough = moisture >= Config::MOISTURE_STOP_PERCENT;
                 bool timeout   = elapsed >= Config::MAX_WATERING_MS;
 

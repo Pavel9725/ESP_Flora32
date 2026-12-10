@@ -46,12 +46,25 @@ void MuxSensors::run() {
 
         for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
             int raw = readFilteredADC(i);
+
+            // Валидация: датчик в рабочем диапазоне?
+            if (raw < Config::SOIL_RAW_MIN_VALID || raw > Config::SOIL_RAW_MAX_VALID) {
+                _state.setSoilFault(i, true);
+                Logger::debug("MUX", "Зона %d: RAW=%d вне [%d..%d] — ДАТЧИК НЕИСПРАВЕН", i + 1, raw, 
+                    Config::SOIL_RAW_MIN_VALID, Config::SOIL_RAW_MAX_VALID);
+                continue;
+            }
+
+            _state.setSoilFault(i, false);  // датчик вернулся в норму — снимаем флаг
+
             int percent = map(raw, Config::SOIL_DRY_ADC, Config::SOIL_WET_ADC, 0, 100);
             percent = constrain(percent, 0, 100);
 
             _state.setSoilMoisture(i, static_cast<uint8_t>(percent));
             Logger::debug("MUX", "Канал %d (Зона %d): RAW=%d -> Влажность=%d%%", i, i + 1, raw, percent);
         }
+        
+        _state.setSoilCycleComplete();
 
         digitalWrite(Config::MUX_PWR, LOW);
         Logger::debug("MUX", "Питание датчиков ВЫКЛ. Пауза %lu сек.", Config::SOIL_POLL_INTERVAL_MS / 1000);

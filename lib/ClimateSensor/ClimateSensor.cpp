@@ -24,11 +24,44 @@ void ClimateSensor::run() {
             float t = _sht.readTemperature();
             float h = _sht.readHumidity();
 
-            if (!isnan(t) && !isnan(h)) {
-                _state.setClimate(t, h);
-                Logger::debug("CLIMATE", "Воздух: Температура = %.1f C, Влажность = %.1f %%", t, h);
+            bool tOk = !isnan(t);
+            bool hOk = !isnan(h);
+
+            // Независимое обновление: каждый канал сам за себя
+            if (tOk) {
+                _state.setTemperature(t);
+            }
+            if (hOk) {
+                _state.setHumidity(h);
+            }
+
+            // Логирование
+            if (tOk && hOk) {
+                Logger::debug("CLIMATE", "Воздух: T=%.1f C, H=%.1f %%", t, h);
+            } else if (tOk) {
+                Logger::debug("CLIMATE", "T=%.1f C (влажность NaN)", t);
+            } else if (hOk) {
+                Logger::debug("CLIMATE", "H=%.1f %% (температура NaN)", h);
             } else {
-                Logger::debug("CLIMATE", "ОШИБКА чтения данных с SHT31 (NaN)!");
+                Logger::debug("CLIMATE", "SHT31: ОБА канала NaN");
+            }
+
+            // Счётчик последовательных ошибок
+            if (!tOk && !hOk) {
+                if (_consecutiveErrors < 255) _consecutiveErrors++;
+
+                if (_consecutiveErrors == Config::CLIMATE_MAX_ERRORS) {
+                    // Только при ПЕРЕХОДЕ в аварию — не спамим каждый цикл
+                    _state.invalidateClimate();
+                    char msg[80];
+                    snprintf(msg, sizeof(msg),
+                             "ДАТЧИК КЛИМАТА НЕИСПРАВЕН (%d ошибок подряд)",
+                             _consecutiveErrors);
+                    Logger::event(msg);
+                }
+            } else {
+                // Хоть один канал жив — счётчик сбрасывается
+                _consecutiveErrors = 0;
             }
         }
         vTaskDelay(pdMS_TO_TICKS(Config::CLIMATE_POLL_INTERVAL_MS));

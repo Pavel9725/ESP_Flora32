@@ -15,4 +15,5 @@ private:
     SystemState& _state;
     Adafruit_SHT31 _sht;
     bool _initialized = false;
+    uint8_t _consecutiveErrors = 0;
 };

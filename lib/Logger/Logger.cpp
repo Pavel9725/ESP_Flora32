@@ -1,4 +1,5 @@
 #include "Logger.h"
+#include "Time.h"  
 #include <cstdarg>
 
 SemaphoreHandle_t Logger::_mutex = nullptr;
@@ -26,10 +27,10 @@ void Logger::debug(const char* tag, const char* format, ...) {
     va_end(args);
 
     char fullLine[200];
-    snprintf(fullLine, sizeof(fullLine), "[%lu ms][%s] %s", millis(), tag, msgBuf);
+    snprintf(fullLine, sizeof(fullLine), "[%lu ms][%s] %s", (unsigned long long)Time::uptimeMs(), tag, msgBuf);
+    Serial.println(fullLine);
 
     if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50))) {
-        Serial.println(fullLine);
         _ramBuffer[_ramHead] = String(fullLine);
         _ramHead = (_ramHead + 1) % Config::RAM_LOG_LINES;
         xSemaphoreGive(_mutex);
@@ -38,7 +39,7 @@ void Logger::debug(const char* tag, const char* format, ...) {
 
 void Logger::event(const char* eventText) {
     char line[200];
-    snprintf(line, sizeof(line), "%lu;%s", millis() / 1000, eventText);
+    snprintf(line, sizeof(line), "%lu;%s", (unsigned long)Time::uptimeSec(), eventText);
 
     debug("EVENT", "%s", eventText);
 

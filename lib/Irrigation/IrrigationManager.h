@@ -16,6 +16,7 @@ private:
     bool _valveOpen[Config::ZONES_COUNT] = {false};
     uint32_t _wateringStart[Config::ZONES_COUNT] = {0};
     uint32_t _lastWatered[Config::ZONES_COUNT] = {0};
+    uint32_t _valveOpenedAt[Config::ZONES_COUNT] = {0};
 
     void setValve(uint8_t zone, bool open, const char* reason);
     void updatePump();

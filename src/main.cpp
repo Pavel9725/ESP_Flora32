@@ -34,9 +34,6 @@ void setup() {
 
     Logger::debug("SYS", "Все задачи запущены на Ядре 1.");
     vTaskDelete(NULL);
-
-    Logger::debug("SYS", "Все задачи запущены на Ядре 1.");
-    vTaskDelete(NULL);
 }
 
 void loop() {}
