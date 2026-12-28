@@ -29,24 +29,37 @@ void StatusLed::run() {
         _blinkState = !_blinkState;
         const uint32_t red = _strip.Color(255, 0, 0);
         const uint32_t blinkingRed = _blinkState ? red : _strip.Color(30, 0, 0);
-        const uint32_t blue = _strip.Color(0, _blinkState ? 120 : 10, _blinkState ? 255 : 40);
+        const uint32_t blue = _strip.Color(0, 0, 255);
+        const uint32_t blinkingBlue = _blinkState ? blue : 0;
+        const uint32_t purple = _strip.Color(160, 0, 255);
         const uint32_t yellow = _strip.Color(255, 160, 0);
         const uint32_t green = _strip.Color(0, 255, 0);
         const uint32_t white = _strip.Color(50, 50, 50);
         bool fault = false, missing = false, editing = false;
-        _strip.setPixelColor(1, _state.isPumpActive() ? _strip.Color(0, 100, 255) : 0);
+        const auto now = SystemTime::uptimeMs();
+        const auto frame = _state.ledSnapshot(now);
+        _strip.setPixelColor(1, frame.pump ? _strip.Color(0, 100, 255) : 0);
         for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
-            const auto soil = _state.getSoil(i);
+            const auto& soil = frame.soil[i];
             uint32_t color = white;
-            switch (soil.at(SystemTime::uptimeMs())) {
+            switch (soil.at(now)) {
                 case SoilStatus::Waiting: break;
-                case SoilStatus::Calibrating: editing = true; color = blue; break;
+                case SoilStatus::Calibrating: editing = true; color = purple; break;
                 case SoilStatus::Uncalibrated: missing = true; color = red; break;
                 case SoilStatus::Stale: fault = true; color = blinkingRed; break;
                 case SoilStatus::Fault: fault = true; color = red; break;
                 case SoilStatus::Valid:
-                    color = _state.isValveActive(i) ? blue :
-                            soil.percent < Config::MOISTURE_START_PERCENT ? yellow : green;
+                    switch (frame.phase[i]) {
+                        case WateringPlan::Phase::Watering: color = blue; break;
+                        case WateringPlan::Phase::Soaking:
+                            // Пауза запрещает повторный запуск, но влажная грядка уже в норме.
+                            color = soil.percent < Config::MOISTURE_START_PERCENT ? blinkingBlue : green;
+                            break;
+                        case WateringPlan::Phase::Opening: color = yellow; break;
+                        case WateringPlan::Phase::Ready:
+                            color = soil.percent < Config::MOISTURE_START_PERCENT ? yellow : green;
+                            break;
+                    }
                     break;
             }
             _strip.setPixelColor(i + 2, color);
@@ -54,7 +67,7 @@ void StatusLed::run() {
         const bool warning = _state.degraded || !Logger::healthy() || !_state.isClimateValid();
         const auto system = !_state.isSoilReady() ? white :
                             fault ? blinkingRed : warning ? _strip.Color(255, 55, 0) :
-                            editing ? blue : missing ? yellow : green;
+                            editing ? purple : missing ? yellow : green;
         _strip.setPixelColor(0, system);
         _strip.show();
         waitMs(Config::LED_UPDATE_MS);

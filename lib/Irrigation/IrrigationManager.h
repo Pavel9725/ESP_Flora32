@@ -13,7 +13,6 @@ protected:
 
 private:
     SystemState& _state;
-    WateringPlan plan;
     void apply(const WateringPlan::Change& change);
     void report(const WateringPlan::Change& change, bool wasRunning);
 };

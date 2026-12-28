@@ -126,6 +126,26 @@ public:
     }
 
     // --- Статус насоса ---
+    struct LedSnapshot {
+        bool pump = false;
+        SoilData soil[Config::ZONES_COUNT]{};
+        WateringPlan::Phase phase[Config::ZONES_COUNT]{};
+    };
+
+    // Состояние всех грядок и насоса на один кадр ленты.
+    LedSnapshot ledSnapshot(uint64_t now) {
+        LedSnapshot result;
+        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            result.pump = _pumpActive;
+            for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
+                result.soil[i] = _soil[i];
+                result.phase[i] = _plan.phase(i, now);
+            }
+            xSemaphoreGive(_mutex);
+        }
+        return result;
+    }
+
     bool isPumpActive() {
         bool state = false;
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
@@ -152,6 +172,7 @@ private:
     StaticEventGroup_t _stopStorage{};
     EventGroupHandle_t _stops = nullptr;
     SemaphoreHandle_t _mutex = nullptr;
+    WateringPlan _plan;
     SoilData _soil[Config::ZONES_COUNT]{};
     bool _valveActive[Config::ZONES_COUNT] = {false};
     bool _soilCycleComplete = false;

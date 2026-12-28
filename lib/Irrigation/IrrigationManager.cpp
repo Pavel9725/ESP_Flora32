@@ -75,9 +75,9 @@ void IrrigationManager::run() {
         }
         xSemaphoreTake(_state._mutex, portMAX_DELAY);
         const bool wasRunning = _state._pumpActive;
-        const auto change = plan.step(SystemTime::uptimeMs(), _state._soil, stops);
+        const auto change = _state._plan.step(SystemTime::uptimeMs(), _state._soil, stops);
         apply(change);
-        delayMs = plan.waitMs(SystemTime::uptimeMs(), _state._soil);
+        delayMs = _state._plan.waitMs(SystemTime::uptimeMs(), _state._soil);
         xSemaphoreGive(_state._mutex);
         report(change, wasRunning);
     }

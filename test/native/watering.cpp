@@ -3,6 +3,7 @@
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main() {
+    using Phase = WateringPlan::Phase;
     using Action = WateringPlan::Action;
     using Reason = WateringPlan::Reason;
     SoilData soil[Config::ZONES_COUNT]{};
@@ -13,9 +14,11 @@ int main() {
     CHECK(p.step(t, soil, 0).action == Action::Idle);
     soil[0].sampledAt = t;
     CHECK(p.step(t, soil, 0).action == Action::Open);
+    CHECK(p.phase(0, t) == Phase::Opening);
     CHECK(p.waitMs(t, soil) == 300);
     CHECK(p.step(t + 299, soil, 0).action == Action::Idle);
     CHECK(p.step(t + 300, soil, 0).action == Action::Start);
+    CHECK(p.phase(0, t + 300) == Phase::Watering);
     soil[0].sampledAt += 5000;
     CHECK(p.step(t + 15000, soil, 0).action == Action::Idle);
     CHECK(p.waitMs(t + 19999, soil) == 1);
@@ -36,6 +39,9 @@ int main() {
         now += 3000;
     }
     for (auto& zone : soil) zone = {0, SoilStatus::Valid, t + 600999};
+    CHECK(queue.phase(0, t + 600999) == Phase::Soaking);
+    CHECK(queue.phase(0, t + 601000) == Phase::Ready);
+    CHECK(queue.phase(1, t + 601000) == Phase::Soaking);
     CHECK(queue.step(t + 600999, soil, 0).action == Action::Idle);
     CHECK(queue.step(t + 601000, soil, 0).zone == 0);
     end = queue.step(t + 601100, soil, 1);
@@ -59,5 +65,6 @@ int main() {
     soil[1].status = SoilStatus::Fault;
     end = fault.step(now + 120600, soil, 2);
     CHECK(end.reason == Reason::Sensor && end.duration == 0);
+    CHECK(fault.phase(1, now + 120600) == Phase::Ready);
     return 0;
 }

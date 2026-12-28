@@ -19,6 +19,14 @@ struct SoilData {
 class WateringPlan {
 public:
     static constexpr uint8_t none = Config::ZONES_COUNT;
+    enum class Phase { Ready, Opening, Watering, Soaking };
+
+    Phase phase(uint8_t zone, uint64_t now) const {
+        if (zone >= none) return Phase::Ready;
+        if (zone == active) return running ? Phase::Watering : Phase::Opening;
+        return now < available[zone] ? Phase::Soaking : Phase::Ready;
+    }
+
     enum class Action { Idle, Open, Start, Stop };
     enum class Reason { Normal, Wet, Timeout, Sensor, Stale, Calibration };
     struct Change {
