@@ -1,5 +1,5 @@
 #include "Logger.h"
-#include "Time.h"  
+#include "SystemTime.h"
 #include <cstdarg>
 
 SemaphoreHandle_t Logger::_mutex = nullptr;
@@ -27,7 +27,7 @@ void Logger::debug(const char* tag, const char* format, ...) {
     va_end(args);
 
     char fullLine[200];
-    snprintf(fullLine, sizeof(fullLine), "[%llu ms][%s] %s", (unsigned long long)Time::uptimeMs(), tag, msgBuf);
+    snprintf(fullLine, sizeof(fullLine), "[%llu ms][%s] %s", (unsigned long long)SystemTime::uptimeMs(), tag, msgBuf);
     Serial.println(fullLine);
 
     if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50))) {
@@ -39,21 +39,36 @@ void Logger::debug(const char* tag, const char* format, ...) {
 
 void Logger::event(const char* eventText) {
     char line[200];
-    snprintf(line, sizeof(line), "%lu;%s", (unsigned long)Time::uptimeSec(), eventText);
-
+    const int length = snprintf(line, sizeof(line), "%llu;%s\r\n",
+                                (unsigned long long)SystemTime::uptimeSec(), eventText);
     debug("EVENT", "%s", eventText);
 
     if (!_fsReady) return;
-
-    if (_mutex && xSemaphoreTake(_mutex, pdMS_TO_TICKS(100))) {
-        rotateHistoryIfNeeded();
-        File file = LittleFS.open("/history.csv", FILE_APPEND);
-        if (file) {
-            file.println(line);
-            file.close();
-        }
-        xSemaphoreGive(_mutex);
+    if (length < 0 || static_cast<size_t>(length) >= sizeof(line)) {
+        Serial.println("[Logger] Ошибка формирования записи");
+        return;
     }
+    if (!_mutex || !xSemaphoreTake(_mutex, pdMS_TO_TICKS(100))) {
+        Serial.println("[Logger] Журнал занят, событие не записано");
+        return;
+    }
+    rotateHistoryIfNeeded();
+    File file = LittleFS.open("/history.csv", FILE_APPEND);
+    const char* error = nullptr;
+    if (!file) {
+        error = "[Logger] Не удалось открыть history.csv";
+    } else {
+        const size_t before = file.size();
+        const size_t written = file.write(reinterpret_cast<const uint8_t*>(line), length);
+        file.flush();
+        if (written != static_cast<size_t>(length) || file.getWriteError() ||
+            file.size() != before + written) {
+            error = "[Logger] Ошибка или неполная запись в history.csv";
+        }
+        file.close();
+    }
+    xSemaphoreGive(_mutex);
+    if (error) Serial.println(error);
 }
 
 void Logger::rotateHistoryIfNeeded() {

@@ -2,7 +2,7 @@
 #include <Adafruit_NeoPixel.h>
 #include "TaskBase.h"
 #include "SystemState.h"
-#include "Config.h"
+#include "config.h"
 
 class StatusLed : public TaskBase {
 public:

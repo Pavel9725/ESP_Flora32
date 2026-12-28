@@ -1,5 +1,5 @@
 #include "ClimateSensor.h"
-#include "Config.h"
+#include "config.h"
 #include "Logger.h"
 #include <Wire.h>
 

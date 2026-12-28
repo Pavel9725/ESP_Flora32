@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "SystemState.h"
-#include "Config.h"
+#include "config.h"
 
 struct ZoneCalib {
     int dry = -1;       // -1 = не откалиброван

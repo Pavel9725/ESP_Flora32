@@ -1,5 +1,5 @@
 #include <Arduino.h>
-#include "Config.h"
+#include "config.h"
 #include "Logger.h"
 #include "SystemState.h"
 #include "MuxSensors.h"
@@ -15,6 +15,7 @@ IrrigationManager irrigationTask(state);
 StatusLed ledTask(state);
 
 void setup() {
+    irrigationTask.begin();
     Serial.begin(115200);
     delay(1000);
 
@@ -25,7 +26,6 @@ void setup() {
     Calibration::loadAll();
     state.init();
     soilTask.begin();
-    irrigationTask.begin();
     climateTask.begin();
     ledTask.begin();
 

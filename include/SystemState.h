@@ -2,12 +2,26 @@
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h> 
-#include "Config.h"
+#include <freertos/event_groups.h>
+#include "config.h"
 
 class SystemState {
 public:
     void init() {
         _mutex = xSemaphoreCreateMutex();
+        _stops = xEventGroupCreateStatic(&_stopStorage);
+    }
+
+    // Измерение может обновиться до следующего обхода. Запрос остановки сохраняем отдельно.
+    void calibrationChanged(uint8_t zone) {
+        if (zone >= Config::ZONES_COUNT) return;
+        setSoil(zone, {});
+        xEventGroupSetBits(_stops, 1U << zone);
+    }
+
+    EventBits_t waitForStops(uint32_t ms) {
+        constexpr EventBits_t zones = (1U << Config::ZONES_COUNT) - 1;
+        return xEventGroupWaitBits(_stops, zones, pdTRUE, pdFALSE, pdMS_TO_TICKS(ms)) & zones;
     }
 
     // --- Влажность почвы ---
@@ -143,6 +157,8 @@ public:
     
 
 private:
+    StaticEventGroup_t _stopStorage{};
+    EventGroupHandle_t _stops = nullptr;
     SemaphoreHandle_t _mutex = nullptr;
     SoilData _soil[Config::ZONES_COUNT]{};
     bool _valveActive[Config::ZONES_COUNT] = {false};

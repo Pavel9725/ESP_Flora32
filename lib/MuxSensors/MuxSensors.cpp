@@ -1,5 +1,5 @@
 #include "MuxSensors.h"
-#include "Config.h"
+#include "config.h"
 #include "Logger.h"
 #include "Calibration.h"
 
@@ -62,29 +62,27 @@ void MuxSensors::run() {
             const auto calib = Calibration::snapshot(i);
             int raw = readFilteredADC(i);
 
-            // Проверка: зона откалибрована?
-            if (!calib.valid) {
+            char reading[160];
+            // Для калибровки нужен код АЦП даже при заблокированном поливе.
+            const bool inRange = raw >= Config::SOIL_RAW_MIN_VALID &&
+                                 raw <= Config::SOIL_RAW_MAX_VALID;
+            if (!calib.valid || !inRange) {
                 Calibration::publish(_state, i, calib, {});
-                Logger::debug("MUX", "Зона %d: НЕТ КАЛИБРОВКИ — полив запрещён", i + 1);
-                continue;
+                snprintf(reading, sizeof(reading), "Канал %d (Зона %d): RAW=%d | %s%sполив запрещён",
+                         i, i + 1, raw, calib.valid ? "" : "нет калибровки | ",
+                         inRange ? "" : "АЦП вне диапазона | ");
+            } else {
+                int percent = map(raw, calib.dry, calib.wet, 0, 100);
+                percent = constrain(percent, 0, 100);
+                if (!Calibration::publish(_state, i, calib, {static_cast<uint8_t>(percent), false})) continue;
+                snprintf(reading, sizeof(reading), "Канал %d (Зона %d): RAW=%d | влажность=%d%%",
+                         i, i + 1, raw, percent);
             }
 
-            // Проверка: датчик не сломан?
-            if (raw < Config::SOIL_RAW_MIN_VALID || raw > Config::SOIL_RAW_MAX_VALID) {
-                Calibration::publish(_state, i, calib, {});
-                Logger::debug("MUX", "Зона %d: RAW=%d вне [%d..%d] — ДАТЧИК НЕИСПРАВЕН",
-                            i + 1, raw, Config::SOIL_RAW_MIN_VALID, Config::SOIL_RAW_MAX_VALID);
-                continue;
-            }
-
-            // Перевод в проценты с ИНДИВИДУАЛЬНОЙ калибровкой зоны
-            int percent = map(raw, calib.dry, calib.wet, 0, 100);
-            percent = constrain(percent, 0, 100);
-
-            if (!Calibration::publish(_state, i, calib, {static_cast<uint8_t>(percent), false})) continue;
-            Logger::debug("MUX", "Канал %d (Зона %d): RAW=%d -> Влажность=%d%%", i, i + 1, raw, percent);
+            if (Config::DEBUG_ENABLED) Logger::debug("MUX", "%s", reading);
+            else Serial.printf("[MUX] %s\n", reading);
         }
-        
+
         _state.setSoilCycleComplete();
 
         digitalWrite(Config::MUX_PWR, LOW);
