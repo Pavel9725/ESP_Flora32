@@ -12,10 +12,10 @@ namespace Config {
     constexpr uint8_t ZONES_COUNT = 4;
 
     // Мультиплексор CD74HC4067
-    constexpr uint8_t MUX_S0  = 25;
-    constexpr uint8_t MUX_S1  = 26;
-    constexpr uint8_t MUX_S2  = 27;
-    constexpr uint8_t MUX_S3  = 14;
+    constexpr uint8_t MUX_S0  = 14;
+    constexpr uint8_t MUX_S1  = 27;
+    constexpr uint8_t MUX_S2  = 26;
+    constexpr uint8_t MUX_S3  = 25;
     constexpr uint8_t MUX_SIG = 34; // Только вход (ADC1)
     constexpr uint8_t MUX_PWR = 13; // Питание датчиков (через MOSFET)
 

@@ -36,28 +36,55 @@ void setup() {
     ledTask.start("LedTask", 2048, 0, 1);
 
     Logger::debug("SYS", "Все задачи запущены на Ядре 1.");
-    vTaskDelete(NULL);
+    //TaskDelete(NULL);
+}
+
+static void resetCalibration(uint8_t zone) {
+    if (Calibration::invalidate(state, zone)) {
+        Serial.printf("Зона %d: калибровка сброшена, полив запрещён.\n", zone + 1);
+    } else {
+        Serial.printf("Зона %d: ошибка сброса калибровки в NVS.\n", zone + 1);
+    }
 }
 
 void loop() {
-    // ВРЕМЕННО: простой интерфейс калибровки через Serial
     if (Serial.available()) {
         String cmd = Serial.readStringUntil('\n');
         cmd.trim();
-        
-        // Формат команды: C <зона> <dry> <wet>
-        // Пример: C 0 3050 1250 (калибрует зону 1)
-        if (cmd.startsWith("C")) {
-            int zone, dry, wet;
-            if (sscanf(cmd.c_str(), "C %d %d %d", &zone, &dry, &wet) == 3) {
-                if (zone >= 0 && zone < Config::ZONES_COUNT) {
-                    if (Calibration::save(zone, dry, wet)) {
-                        Serial.printf("Зона %d успешно откалибрована.\n", zone + 1);
-                    } else {
-                        Serial.println("Ошибка калибровки (см. лог).");
-                    }
-                }
+
+        int zone, dry, wet;
+
+        if (cmd == "R ALL") {
+            for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
+                resetCalibration(i);
             }
+        } else if (cmd.startsWith("R ")) {
+            if (cmd.length() == 3 && cmd[2] >= '0' && cmd[2] <= '9' &&
+                cmd[2] - '0' < Config::ZONES_COUNT) {
+                resetCalibration(cmd[2] - '0');
+            } else {
+                Serial.printf("Сброс: R <0..%d> или R ALL\n", Config::ZONES_COUNT - 1);
+            }
+        } else if (sscanf(cmd.c_str(), "C %d %d %d",
+                   &zone, &dry, &wet) == 3) {
+
+            if (zone >= 0 && zone < Config::ZONES_COUNT) {
+                if (Calibration::save(state, zone, dry, wet)) {
+                    Serial.printf(
+                        "Зона %d успешно откалибрована.\n",
+                        zone + 1
+                    );
+                } else {
+                    Serial.println("Ошибка калибровки.");
+                }
+            } else {
+                Serial.println("Неверный номер зоны.");
+            }
+
+        } else {
+            Serial.printf("Команды: C <zone> <dry> <wet>, R <zone>, R ALL (zone: 0..%d)\n", Config::ZONES_COUNT - 1);
         }
     }
+
+    vTaskDelay(pdMS_TO_TICKS(20));
 }

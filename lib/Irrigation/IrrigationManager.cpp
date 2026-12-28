@@ -16,13 +16,11 @@ void IrrigationManager::begin() {
 
 void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
     if (_valveOpen[zone] != open) {
+        // Exclude the closing valve before deciding whether the pump can run.
         _valveOpen[zone] = open;
-        
-         if (open) {
-            _valveOpenedAt[zone] = millis();   // ← запомнили момент открытия
-        }
-
+        if (!open) updatePump(false);
         digitalWrite(Config::VALVE_PINS[zone], open ? HIGH : LOW);
+        if (open) _valveOpenedAt[zone] = millis();
         _state.setValveState(zone, open);
 
         char eventMsg[120];
@@ -32,38 +30,19 @@ void IrrigationManager::setValve(uint8_t zone, bool open, const char* reason) {
     }
 }
 
-void IrrigationManager::updatePump() {
-    uint32_t now = millis();
-    bool anyOpen = false;
-    bool anyReadyToStart = false;   // есть клапан, открытый достаточно давно
-
-    for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
-        if (_valveOpen[i]) {
-            anyOpen = true;
-            if (now - _valveOpenedAt[i] >= Config::PUMP_START_DELAY_MS) {
-                anyReadyToStart = true;
-            }
+void IrrigationManager::updatePump(bool allowStart) {
+    const uint32_t now = millis();
+    bool ready = false;
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
+        if (_valveOpen[i] && now - _valveOpenedAt[i] >= Config::PUMP_START_DELAY_MS) {
+            ready = true;
+            break;
         }
     }
-
-    bool currentlyOn = _state.isPumpActive();
-    bool shouldRun;
-
-    if (currentlyOn) {
-        // Насос уже качает — держим, пока есть хоть один открытый клапан
-        shouldRun = anyOpen;
-    } else {
-        // Насос выключен — запускаем только когда клапан успел открыться
-        shouldRun = anyReadyToStart;
-    }
-
-    if (shouldRun != currentlyOn) {
-        digitalWrite(Config::PUMP_PIN, shouldRun ? HIGH : LOW);
-        _state.setPumpState(shouldRun);
-        Logger::debug("IRRIG", "Насос: %s (открыто клапанов: %d)",
-                      shouldRun ? "ВКЛЮЧЕН" : "ВЫКЛЮЧЕН",
-                      (int)anyOpen);
-    }
+    const bool running = _state.isPumpActive();
+    if (ready == running || (ready && !allowStart)) return;
+    digitalWrite(Config::PUMP_PIN, ready ? HIGH : LOW);
+    _state.setPumpState(ready);
 }
 
 void IrrigationManager::run() {
@@ -72,7 +51,7 @@ void IrrigationManager::run() {
     while (true) {
         // Ждём первого реального замера датчиков почвы
         if (!_state.isSoilReady()) {
-            vTaskDelay(pdMS_TO_TICKS(500));
+            waitMs(500);
             continue;
         }
 
@@ -81,7 +60,8 @@ void IrrigationManager::run() {
         for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
             
             // БЕЗОПАСНОСТЬ: проверяем датчик ДО любых действий с клапаном
-            if (_state.isSoilFault(i)) {
+            const auto soil = _state.getSoil(i);
+            if (soil.fault) {
                 if (_valveOpen[i]) {
                     setValve(i, false, "Датчик неисправен — аварийное закрытие");
                     _lastWatered[i] = millis();
@@ -89,7 +69,7 @@ void IrrigationManager::run() {
                 continue;  // пропускаем зону полностью
             }
 
-            uint8_t moisture = _state.getSoilMoisture(i);
+            uint8_t moisture = soil.percent;
 
             if (_valveOpen[i]) {
                 uint32_t elapsed = now - _wateringStart[i];
@@ -127,7 +107,18 @@ void IrrigationManager::run() {
             }
         }
 
-        updatePump();
-        vTaskDelay(pdMS_TO_TICKS(Config::IRRIG_CHECK_INTERVAL_MS));
+        updatePump(true);
+        uint32_t delayMs = Config::IRRIG_CHECK_INTERVAL_MS;
+        if (!_state.isPumpActive()) {
+            const uint32_t checkAt = millis();
+            for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
+                if (!_valveOpen[i]) continue;
+                const uint32_t age = checkAt - _valveOpenedAt[i];
+                const uint32_t left = age < Config::PUMP_START_DELAY_MS
+                    ? Config::PUMP_START_DELAY_MS - age : 1;
+                if (left < delayMs) delayMs = left;
+            }
+        }
+        waitMs(delayMs);
     }
 }

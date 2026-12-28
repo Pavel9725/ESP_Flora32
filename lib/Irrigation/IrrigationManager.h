@@ -19,5 +19,5 @@ private:
     uint32_t _valveOpenedAt[Config::ZONES_COUNT] = {0};
 
     void setValve(uint8_t zone, bool open, const char* reason);
-    void updatePump();
+    void updatePump(bool allowStart);
 };

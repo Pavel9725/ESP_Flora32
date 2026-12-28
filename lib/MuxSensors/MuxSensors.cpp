@@ -59,30 +59,29 @@ void MuxSensors::run() {
         vTaskDelay(pdMS_TO_TICKS(Config::SENSOR_WARMUP_MS));
 
         for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+            const auto calib = Calibration::snapshot(i);
             int raw = readFilteredADC(i);
 
             // Проверка: зона откалибрована?
-            if (!Calibration::isValid(i)) {
-                _state.setSoilFault(i, true);
+            if (!calib.valid) {
+                Calibration::publish(_state, i, calib, {});
                 Logger::debug("MUX", "Зона %d: НЕТ КАЛИБРОВКИ — полив запрещён", i + 1);
                 continue;
             }
 
             // Проверка: датчик не сломан?
             if (raw < Config::SOIL_RAW_MIN_VALID || raw > Config::SOIL_RAW_MAX_VALID) {
-                _state.setSoilFault(i, true);
+                Calibration::publish(_state, i, calib, {});
                 Logger::debug("MUX", "Зона %d: RAW=%d вне [%d..%d] — ДАТЧИК НЕИСПРАВЕН",
                             i + 1, raw, Config::SOIL_RAW_MIN_VALID, Config::SOIL_RAW_MAX_VALID);
                 continue;
             }
 
-            _state.setSoilFault(i, false);
-
             // Перевод в проценты с ИНДИВИДУАЛЬНОЙ калибровкой зоны
-            int percent = map(raw, Calibration::getDry(i), Calibration::getWet(i), 0, 100);
+            int percent = map(raw, calib.dry, calib.wet, 0, 100);
             percent = constrain(percent, 0, 100);
 
-            _state.setSoilMoisture(i, static_cast<uint8_t>(percent));
+            if (!Calibration::publish(_state, i, calib, {static_cast<uint8_t>(percent), false})) continue;
             Logger::debug("MUX", "Канал %d (Зона %d): RAW=%d -> Влажность=%d%%", i, i + 1, raw, percent);
         }
         
@@ -90,6 +89,6 @@ void MuxSensors::run() {
 
         digitalWrite(Config::MUX_PWR, LOW);
         Logger::debug("MUX", "Питание датчиков ВЫКЛ. Пауза %lu сек.", Config::SOIL_POLL_INTERVAL_MS / 1000);
-        vTaskDelay(pdMS_TO_TICKS(Config::SOIL_POLL_INTERVAL_MS));
+        waitMs(Config::SOIL_POLL_INTERVAL_MS);
     }
 }

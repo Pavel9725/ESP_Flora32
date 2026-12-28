@@ -11,20 +11,25 @@ public:
     }
 
     // --- Влажность почвы ---
-    void setSoilMoisture(uint8_t zone, uint8_t percent) {
+    struct SoilData {
+        uint8_t percent = 0;
+        bool fault = true;
+    };
+
+    void setSoil(uint8_t zone, SoilData data) {
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            _soilPercent[zone] = percent;
+            _soil[zone] = data;
             xSemaphoreGive(_mutex);
         }
     }
 
-    uint8_t getSoilMoisture(uint8_t zone) {
-        uint8_t val = 0;
+    SoilData getSoil(uint8_t zone) {
+        SoilData data;
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            val = _soilPercent[zone];
+            data = _soil[zone];
             xSemaphoreGive(_mutex);
         }
-        return val;
+        return data;
     }
 
     void setSoilCycleComplete() {
@@ -44,23 +49,15 @@ public:
     }
 
     // --- Климат воздуха ---
-    void setTemperature(float t) {
-    if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
-        _airTemp = t;
-        _tempValid = true;
-        xSemaphoreGive(_mutex);
-    }
-    }
-
-    void setHumidity(float h) {
+    void setClimate(float t, float h) {
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            _airTemp = t;
             _airHum = h;
-            _humValid = true;
+            _tempValid = _humValid = true;
             xSemaphoreGive(_mutex);
         }
     }
 
-    // Вызывается, когда ОБА канала вернули NaN N раз подряд
     void invalidateClimate() {
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
             _tempValid = false;
@@ -144,29 +141,11 @@ public:
         return state;
     }
     
-    // Установка флага неисправности датчиков влажности почвы
-    void setSoilFault(uint8_t zone, bool fault) {
-    if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-        _soilFault[zone] = fault;
-        xSemaphoreGive(_mutex);
-    }
-    }
-
-    bool isSoilFault(uint8_t zone) {
-        bool f = false;
-        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            f = _soilFault[zone];
-            xSemaphoreGive(_mutex);
-        }
-        return f;
-    }
-
 
 private:
     SemaphoreHandle_t _mutex = nullptr;
-    uint8_t _soilPercent[Config::ZONES_COUNT] = {0};
+    SoilData _soil[Config::ZONES_COUNT]{};
     bool _valveActive[Config::ZONES_COUNT] = {false};
-    bool _soilFault[Config::ZONES_COUNT] = {false};
     bool _soilCycleComplete = false;
     float _airTemp = 0.0f;
     float _airHum = 0.0f;

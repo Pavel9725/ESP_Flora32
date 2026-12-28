@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <esp_task_wdt.h>
 
 class TaskBase {
 public:
@@ -10,12 +11,23 @@ public:
     }
 
 protected:
+    // Keep long scheduled waits below the ESP32 task watchdog timeout.
+    static void waitMs(uint32_t ms) {
+        while (ms) {
+            ESP_ERROR_CHECK(esp_task_wdt_reset());
+            const uint32_t part = ms > 1000 ? 1000 : ms;
+            vTaskDelay(pdMS_TO_TICKS(part));
+            ms -= part;
+        }
+    }
+
     virtual void run() = 0;
 
 private:
     TaskHandle_t _handle = nullptr;
 
     static void taskWrapper(void* param) {
+        ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
         static_cast<TaskBase*>(param)->run();
     }
 };

@@ -39,7 +39,8 @@ void StatusLed::run() {
             }
             
             //датчик неисправен — красный мигающий
-            if (_state.isSoilFault(i)) {
+            const auto soil = _state.getSoil(i);
+            if (soil.fault) {
                 _strip.setPixelColor(ledIndex, _blinkState ? _strip.Color(255, 0, 0) : _strip.Color(40, 0, 0));
                 continue;
             }   
@@ -48,7 +49,7 @@ void StatusLed::run() {
                 // Идёт полив: мигающий ярко-синий
                 _strip.setPixelColor(ledIndex, _blinkState ? _strip.Color(0, 120, 255) : _strip.Color(0, 10, 40));
             } else {
-                uint8_t moisture = _state.getSoilMoisture(i);
+                uint8_t moisture = soil.percent;
                 if (moisture < Config::MOISTURE_START_PERCENT) {
                     // Сухо, но полив ещё не начался (пауза впитывания): жёлтый
                     _strip.setPixelColor(ledIndex, _strip.Color(255, 160, 0));
@@ -60,6 +61,6 @@ void StatusLed::run() {
         }
 
         _strip.show();
-        vTaskDelay(pdMS_TO_TICKS(Config::LED_UPDATE_MS));
+        waitMs(Config::LED_UPDATE_MS);
     }
 }
