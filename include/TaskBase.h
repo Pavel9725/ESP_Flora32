@@ -6,8 +6,16 @@ class TaskBase {
 public:
     virtual ~TaskBase() = default;
 
-    void start(const char* name, uint32_t stackSize, UBaseType_t priority, BaseType_t coreID) {
-        xTaskCreatePinnedToCore(taskWrapper, name, stackSize, this, priority, &_handle, coreID);
+    bool start(const char* name, uint32_t stackSize, UBaseType_t priority, BaseType_t coreID) {
+        return xTaskCreatePinnedToCore(taskWrapper, name, stackSize, this, priority,
+                                       &_handle, coreID) == pdPASS;
+    }
+
+    TaskHandle_t handle() const { return _handle; }
+
+    static TickType_t ticks(uint32_t ms) {
+        const TickType_t value = pdMS_TO_TICKS(ms);
+        return ms && !value ? 1 : value;
     }
 
 protected:
@@ -16,7 +24,7 @@ protected:
         while (ms) {
             ESP_ERROR_CHECK(esp_task_wdt_reset());
             const uint32_t part = ms > 1000 ? 1000 : ms;
-            vTaskDelay(pdMS_TO_TICKS(part));
+            vTaskDelay(ticks(part));
             ms -= part;
         }
     }

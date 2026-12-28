@@ -5,7 +5,10 @@
 
 class Logger {
 public:
-    static void begin();
+    static bool begin();
+    static bool healthy();
+    static TaskHandle_t handle();
+    static void reading(const char* text);
     static void debug(const char* tag, const char* format, ...);
     static void event(const char* eventText);
 
@@ -19,5 +22,7 @@ private:
     static size_t _ramHead;
     static bool _fsReady;
 
+    static void run(void*);
+    static void append(uint64_t ms, const char* text);
     static void rotateHistoryIfNeeded();
 };

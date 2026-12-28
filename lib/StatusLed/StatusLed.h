@@ -8,6 +8,7 @@ class StatusLed : public TaskBase {
 public:
     explicit StatusLed(SystemState& state);
     void begin();
+    void showCritical();
 
 protected:
     void run() override;

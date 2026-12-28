@@ -13,10 +13,7 @@ protected:
 
 private:
     SystemState& _state;
-    bool _valveOpen[Config::ZONES_COUNT] = {false};
-    uint64_t _lastWatered[Config::ZONES_COUNT] = {0};
-    uint64_t _valveOpenedAt[Config::ZONES_COUNT] = {0};
-
-    void setValve(uint8_t zone, bool open, const char* reason);
-    void updatePump(bool allowStart);
+    WateringPlan plan;
+    void apply(const WateringPlan::Change& change);
+    void report(const WateringPlan::Change& change, bool wasRunning);
 };

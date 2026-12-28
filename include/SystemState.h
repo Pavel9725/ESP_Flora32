@@ -4,36 +4,41 @@
 #include <freertos/semphr.h> 
 #include <freertos/event_groups.h>
 #include "config.h"
+#include "WateringPlan.h"
+#include "TaskBase.h"
+#include <atomic>
 
 class SystemState {
 public:
-    void init() {
-        _mutex = xSemaphoreCreateMutex();
+    std::atomic<bool> critical{false};
+    std::atomic<bool> degraded{false};
+
+    bool init() {
+        _mutex = xSemaphoreCreateMutexStatic(&_storage);
         _stops = xEventGroupCreateStatic(&_stopStorage);
+        return _mutex && _stops;
     }
 
     // Измерение может обновиться до следующего обхода. Запрос остановки сохраняем отдельно.
-    void calibrationChanged(uint8_t zone) {
+    void calibrationChanged(uint8_t zone, SoilStatus status) {
         if (zone >= Config::ZONES_COUNT) return;
-        setSoil(zone, {});
+        setSoil(zone, {0, status, 0});
         xEventGroupSetBits(_stops, 1U << zone);
     }
 
     EventBits_t waitForStops(uint32_t ms) {
         constexpr EventBits_t zones = (1U << Config::ZONES_COUNT) - 1;
-        return xEventGroupWaitBits(_stops, zones, pdTRUE, pdFALSE, pdMS_TO_TICKS(ms)) & zones;
+        return xEventGroupWaitBits(_stops, zones, pdTRUE, pdFALSE, TaskBase::ticks(ms)) & zones;
     }
 
     // --- Влажность почвы ---
-    struct SoilData {
-        uint8_t percent = 0;
-        bool fault = true;
-    };
-
     void setSoil(uint8_t zone, SoilData data) {
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
+            const bool failed = data.status == SoilStatus::Fault &&
+                                _soil[zone].status != SoilStatus::Fault;
             _soil[zone] = data;
             xSemaphoreGive(_mutex);
+            if (failed) xEventGroupSetBits(_stops, 1U << zone);
         }
     }
 
@@ -76,7 +81,6 @@ public:
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
             _tempValid = false;
             _humValid = false;
-            _climateValid = false;
             xSemaphoreGive(_mutex);
         }
     }
@@ -122,13 +126,6 @@ public:
     }
 
     // --- Статус насоса ---
-    void setPumpState(bool active) {
-        if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            _pumpActive = active;
-            xSemaphoreGive(_mutex);
-        }
-    }
-
     bool isPumpActive() {
         bool state = false;
         if (xSemaphoreTake(_mutex, portMAX_DELAY)) {
@@ -139,13 +136,6 @@ public:
     }
 
     // --- Статус клапанов ---
-    void setValveState(uint8_t zone, bool active) {
-        if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
-            _valveActive[zone] = active;
-            xSemaphoreGive(_mutex);
-        }
-    }
-
     bool isValveActive(uint8_t zone) {
         bool state = false;
         if (zone < Config::ZONES_COUNT && xSemaphoreTake(_mutex, portMAX_DELAY)) {
@@ -157,6 +147,8 @@ public:
     
 
 private:
+    friend class IrrigationManager; // Единая блокировка измерений и переключения выходов.
+    StaticSemaphore_t _storage{};
     StaticEventGroup_t _stopStorage{};
     EventGroupHandle_t _stops = nullptr;
     SemaphoreHandle_t _mutex = nullptr;
@@ -167,6 +159,6 @@ private:
     float _airHum = 0.0f;
     bool _tempValid = false;
     bool _humValid = false;
-    bool _climateValid = false; 
+
     bool _pumpActive = false;
 };

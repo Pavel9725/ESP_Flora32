@@ -1,5 +1,6 @@
 #pragma once
-#include <Arduino.h>
+#include <stdint.h>
+#include <stddef.h>
 
 namespace Config {
     
@@ -10,6 +11,12 @@ namespace Config {
 
     // Количество зон полива (датчиков почвы и клапанов)
     constexpr uint8_t ZONES_COUNT = 4;
+
+    constexpr uint32_t SOIL_MAX_AGE_MS = 15000;
+    constexpr uint32_t ZONE_SWITCH_DELAY_MS = 2000;
+    constexpr uint32_t STACK_CHECK_MS = 60000;
+    constexpr uint32_t STACK_WARN_BYTES = 512;
+    constexpr size_t LOG_QUEUE_SIZE = 32;
 
     // Мультиплексор CD74HC4067
     constexpr uint8_t MUX_S0  = 14;

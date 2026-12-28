@@ -7,16 +7,19 @@ struct ZoneCalib {
     int dry = -1;       // -1 = не откалиброван
     int wet = -1;
     bool valid = false;
+    bool editing = false;
+    uint32_t revision = 0;
 };
 
 class Calibration {
 public:
     // Загрузить все зоны из NVS при старте
-    static void loadAll();
+    static bool loadAll();
+    static bool edit(SystemState& state, uint8_t zone, bool active);
 
     static ZoneCalib snapshot(uint8_t zone);
     static bool publish(SystemState& state, uint8_t zone, const ZoneCalib& used,
-                        SystemState::SoilData data);
+                        SoilData data);
 
     // Сохранить новые значения (с проверкой на адекватность)
     static bool save(SystemState& state, uint8_t zone, int dry, int wet);
@@ -27,5 +30,6 @@ public:
     static constexpr int MIN_SPAN = 400;  // dry - wet должно быть >= 400
 
 private:
+    static bool commit(SystemState& state, uint8_t zone, ZoneCalib value);
     static ZoneCalib _calib[Config::ZONES_COUNT];
 };

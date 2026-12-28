@@ -1,5 +1,6 @@
 #include "StatusLed.h"
 #include "Logger.h"
+#include "SystemTime.h"
 
 StatusLed::StatusLed(SystemState& state)
     : _state(state), _strip(Config::LED_COUNT, Config::LED_PIN, NEO_GRB + NEO_KHZ800) {}
@@ -9,57 +10,52 @@ void StatusLed::begin() {
     _strip.setBrightness(Config::LED_BRIGHTNESS);
     _strip.clear();
     _strip.show();
-    Logger::debug("LED", "Адресная лента инициализирована (пин %d, диодов: %d).", Config::LED_PIN, Config::LED_COUNT);
+}
+
+void StatusLed::showCritical() {
+    _strip.clear();
+    _strip.setPixelColor(0, _strip.Color(255, 0, 0));
+    _strip.show();
 }
 
 void StatusLed::run() {
-    Logger::debug("LED", "Задача индикации запущена на ядре %d", xPortGetCoreID());
-
+    static_assert(Config::LED_COUNT >= Config::ZONES_COUNT + 2, "Missing zone LEDs");
     while (true) {
-        _blinkState = !_blinkState; // Переключаем фазу мигания каждые 250 мс
-
-        // 0-й светодиод: Статус системы (ровный зелёный — система работает штатно)
-        _strip.setPixelColor(0, _strip.Color(0, 255, 0));
-
-        // 1-й светодиод: Статус насоса (синий — качает, выкл — стоит)
-        if (_state.isPumpActive()) {
-            _strip.setPixelColor(1, _strip.Color(0, 100, 255));
-        } else {
-            _strip.setPixelColor(1, _strip.Color(0, 0, 0));
+        if (_state.critical) {
+            showCritical();
+            waitMs(Config::LED_UPDATE_MS);
+            continue;
         }
-
-        // Светодиоды 2..5: Состояние грядок 1..4
-        for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
-            uint8_t ledIndex = i + 2;
-
-            if (!_state.isSoilReady()) {
-                // Пока нет первого замера — тусклый белый
-                _strip.setPixelColor(ledIndex, _strip.Color(50, 50, 50));
-                continue;
-            }
-            
-            //датчик неисправен — красный мигающий
+        _blinkState = !_blinkState;
+        const uint32_t red = _strip.Color(255, 0, 0);
+        const uint32_t blinkingRed = _blinkState ? red : _strip.Color(30, 0, 0);
+        const uint32_t blue = _strip.Color(0, _blinkState ? 120 : 10, _blinkState ? 255 : 40);
+        const uint32_t yellow = _strip.Color(255, 160, 0);
+        const uint32_t green = _strip.Color(0, 255, 0);
+        const uint32_t white = _strip.Color(50, 50, 50);
+        bool fault = false, missing = false, editing = false;
+        _strip.setPixelColor(1, _state.isPumpActive() ? _strip.Color(0, 100, 255) : 0);
+        for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
             const auto soil = _state.getSoil(i);
-            if (soil.fault) {
-                _strip.setPixelColor(ledIndex, _blinkState ? _strip.Color(255, 0, 0) : _strip.Color(40, 0, 0));
-                continue;
-            }   
-
-            if (_state.isValveActive(i)) {
-                // Идёт полив: мигающий ярко-синий
-                _strip.setPixelColor(ledIndex, _blinkState ? _strip.Color(0, 120, 255) : _strip.Color(0, 10, 40));
-            } else {
-                uint8_t moisture = soil.percent;
-                if (moisture < Config::MOISTURE_START_PERCENT) {
-                    // Сухо, но полив ещё не начался (пауза впитывания): жёлтый
-                    _strip.setPixelColor(ledIndex, _strip.Color(255, 160, 0));
-                } else {
-                    // Влажность в норме: зелёный
-                    _strip.setPixelColor(ledIndex, _strip.Color(0, 255, 0));
-                }
+            uint32_t color = white;
+            switch (soil.at(SystemTime::uptimeMs())) {
+                case SoilStatus::Waiting: break;
+                case SoilStatus::Calibrating: editing = true; color = blue; break;
+                case SoilStatus::Uncalibrated: missing = true; color = red; break;
+                case SoilStatus::Stale: fault = true; color = blinkingRed; break;
+                case SoilStatus::Fault: fault = true; color = red; break;
+                case SoilStatus::Valid:
+                    color = _state.isValveActive(i) ? blue :
+                            soil.percent < Config::MOISTURE_START_PERCENT ? yellow : green;
+                    break;
             }
+            _strip.setPixelColor(i + 2, color);
         }
-
+        const bool warning = _state.degraded || !Logger::healthy() || !_state.isClimateValid();
+        const auto system = !_state.isSoilReady() ? white :
+                            fault ? blinkingRed : warning ? _strip.Color(255, 55, 0) :
+                            editing ? blue : missing ? yellow : green;
+        _strip.setPixelColor(0, system);
         _strip.show();
         waitMs(Config::LED_UPDATE_MS);
     }
