@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flora32 · Симулятор</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:540px;padding:20px 16px;background:#f3f5ed;color:#143e32;font:16px/1.45 system-ui}
+header,section,article,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{margin:0;font-size:26px;letter-spacing:-1px}
+small{color:#52665c}
+header b{font-size:13px;background:#e3eaca;padding:5px 10px;border-radius:20px}
+section{background:#143e32;color:white;padding:18px 14px;border-radius:18px;margin:18px 0 12px;font-size:13px}
+section strong{display:block;font-size:clamp(16px,5vw,22px);color:#dafa9d}
+button,select{font:inherit;font-weight:600;border:none;border-radius:12px;padding:12px;cursor:pointer;color:inherit;background:#dfe9df;min-height:46px}
+button:active{opacity:.7}
+button:disabled{opacity:.45;cursor:default}
+#stop{background:#a03225;color:white;min-width:94px}
+#status{font-size:14px}
+article{margin:8px 0;background:white;border-radius:15px;padding:12px}
+article div{flex:1}
+meter{display:block;width:90%;height:15px;accent-color:#358864}
+article button{background:#16644c;color:white}
+article.active{outline:2px solid #358864}
+footer button{flex:1;font-size:14px}
+label{display:flex;justify-content:space-between;align-items:center;margin-top:20px}
+</style>
+<header><h1>Flora32</h1><b>Симулятор</b></header>
+<section>
+<div>Воздух<strong id="temp">—</strong></div>
+<div>Влажность<strong id="humidity">—</strong></div>
+<div>Бочка<strong id="level">—</strong></div>
+</section>
+<header><div><b id="pump">Подключение…</b><div id="status" role="status"></div></div>
+<button id="stop">Стоп</button></header>
+<label>Время полива<select id="duration">
+<option value="5">5 секунд</option><option value="15" selected>15 секунд</option>
+<option value="30">30 секунд</option><option value="60">60 секунд</option>
+</select></label>
+<main></main>
+<p><small>Проверка датчика уровня воды</small></p>
+<footer><button id="empty">Опустошить</button><button id="refill">Наполнить</button></footer>
+<script>
+const el = id => document.getElementById(id);
+let sequence = 0;
+const rows = [1,2,3,4].map(zone => {
+  const row = document.createElement('article');
+  row.innerHTML = '<div><b>Грядка '+zone+'</b> · <span></span><meter max="100"></meter></div><button>Полить</button>';
+  row.querySelector('button').onclick = () => sync({command:'WATER_FOR',zone,duration_sec:Number(el('duration').value)});
+  document.querySelector('main').append(row);
+  return row;
+});
+for (const id of ['stop','empty','refill']) el(id).onclick = () => sync({command:id.toUpperCase()});
+async function sync(command){
+  const id = ++sequence;
+  try {
+    const res = command ? await fetch('/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command)}) : await fetch('/state');
+    const s = await res.json();
+    if(id !== sequence) return;
+    if(!res.ok){el('status').textContent = s.error; return}
+    el('temp').textContent = s.climate.temperature_c+' °C';
+    el('humidity').textContent = s.climate.humidity_percent+' %';
+    el('level').textContent = s.water.level_percent+' %';
+    el('pump').textContent = s.pump.running ? 'Насос включён · '+s.pump.remaining_sec+' с' : 'Насос выключен';
+    el('status').textContent = s.event;
+    s.zones.forEach((z,i)=>{
+      const row = rows[i];
+      row.querySelector('span').textContent = z.moisture+' %';
+      row.querySelector('meter').value = z.moisture;
+      row.classList.toggle('active',z.valve);
+      row.querySelector('button').disabled = z.valve || s.water.status === 'LOW';
+    });
+  } catch {
+    if(id === sequence){
+      el('pump').textContent = 'Связь потеряна';
+      el('status').textContent = 'Показания устарели';
+    }
+  }
+}
+sync();
+setInterval(()=>sync(),1000);
+</script>
+</html>
