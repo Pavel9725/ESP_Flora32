@@ -1,11 +1,16 @@
 #include "Calibration.h"
+#include "SystemTime.h"
 #include <Preferences.h>
+#include <nvs.h>
 #include <esp_crc.h>
 #include "Logger.h"
 
 namespace {
 StaticSemaphore_t storage;
 SemaphoreHandle_t calibMutex;
+using Session = SoilSampling::Session;
+Session session;
+SoilSampling::Health health[Config::MAX_ZONES];
 
 struct CalibrationLock {
     CalibrationLock() { xSemaphoreTake(calibMutex, portMAX_DELAY); }
@@ -37,7 +42,6 @@ bool store(Preferences& prefs, const char* key, const ZoneCalib& value) {
         record.dry = value.dry;
         record.wet = value.wet;
     }
-    if (value.editing) record.flags |= editFlag;
     record.crc = checksum(record);
     Record check{};
     return prefs.putBytes(key, &record, sizeof(record)) == sizeof(record) &&
@@ -54,19 +58,19 @@ bool load(Preferences& prefs, const char* key, ZoneCalib& value) {
         if (!validRange(r.dry, r.wet)) return false;
         value = {r.dry, r.wet, true};
     }
-    value.editing = (r.flags & editFlag) != 0;
+    // Сеансы старой прошивки после перезагрузки не возобновляем.
     return true;
 }
 }
 
-ZoneCalib Calibration::_calib[Config::ZONES_COUNT];
+ZoneCalib Calibration::_calib[Config::MAX_ZONES];
 
-bool Calibration::loadAll() {
+bool Calibration::loadAll(uint8_t count) {
     calibMutex = xSemaphoreCreateMutexStatic(&storage);
     if (!calibMutex) return false;
     Preferences prefs;
     if (!prefs.begin("calib", false)) return false;
-    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
+    for (uint8_t i = 0; i < count; ++i) {
         auto& value = _calib[i];
         value = {};
         char key[12], dry[12], wet[12], valid[12];
@@ -97,70 +101,139 @@ bool Calibration::loadAll() {
 
 ZoneCalib Calibration::snapshot(uint8_t zone) {
     CalibrationLock lock;
-    return zone < Config::ZONES_COUNT ? _calib[zone] : ZoneCalib{};
+    return zone < Config::MAX_ZONES ? _calib[zone] : ZoneCalib{};
 }
 
-bool Calibration::publish(SystemState& state, uint8_t zone, const ZoneCalib& used,
-                          SoilData data) {
-    if (zone >= Config::ZONES_COUNT) return false;
+// Все операции с сеансом и ревизиями выполняются под CalibrationLock.
+void Calibration::finish(SystemState& state) {
+    _calib[session.zone].editing = false;
+    session = {};
+    for (auto& item : _calib) ++item.revision; // Отбросить замеры, начатые до выхода
+    state.resumeWatering();
+}
+
+void Calibration::tick(SystemState& state, uint64_t now) {
     CalibrationLock lock;
-    const auto& current = _calib[zone];
-    if (current.revision != used.revision) return false;
-    // Ошибка АЦП имеет приоритет даже во время калибровки.
-    if (data.status != SoilStatus::Fault) {
-        if (current.editing) data.status = SoilStatus::Calibrating;
-        else if (!current.valid) data.status = SoilStatus::Uncalibrated;
+    if (session.expired(now)) {
+        finish(state);
+        Logger::event("Калибровка отменена по тайм-ауту");
     }
-    state.setSoil(zone, data);
+}
+
+bool Calibration::command(SystemState& state, uint8_t zone, Command cmd) {
+    CalibrationLock lock;
+    if (zone >= state.zoneCount()) return false;
+    const auto now = SystemTime::uptimeMs();
+    if (session.expired(now)) finish(state);
+    auto& current = _calib[zone];
+    if (cmd == Command::Begin) {
+        if (session.active() || !state.pauseWatering()) return false;
+        session.begin(zone, now);
+        current.editing = true;
+        ++current.revision;
+        state.calibrationChanged(zone, SoilStatus::Calibrating);
+        return true;
+    }
+    if (!session.active() || session.zone != zone) return false;
+    if (cmd == Command::Cancel) {
+        finish(state);
+        return true;
+    }
+    if (!session.collect(cmd == Command::Wet)) return false;
+    ++current.revision;
     return true;
 }
 
-// Все изменения калибровки сейчас вызываются из loop().
-bool Calibration::commit(SystemState& state, uint8_t zone, ZoneCalib value) {
+void Calibration::publish(SystemState& state, uint8_t zone, const ZoneCalib& used,
+                          int raw, uint64_t sampledAt) {
     CalibrationLock lock;
-    auto& current = _calib[zone];
-    // До записи запрещаем запуск насоса. При ошибке оставляем зону заблокированной.
-    current.editing = true;
-    ++current.revision;
-    state.calibrationChanged(zone, SoilStatus::Calibrating);
+    if (zone >= state.zoneCount() || _calib[zone].revision != used.revision) return;
+    if (session.expired(sampledAt)) {
+        finish(state);
+        Logger::event("Калибровка отменена по тайм-ауту");
+        return;
+    }
+    const bool healthy = health[zone].observe(raw);
+    SoilData data{0, SoilStatus::Uncalibrated, sampledAt, used.editing, raw};
+    if (!healthy) data.status = SoilStatus::Fault;
+    else if (used.editing) data.status = SoilStatus::Calibrating;
+    else if (used.valid) {
+        data.status = SoilStatus::Valid;
+        data.percent = SoilSampling::percent(raw, used.dry, used.wet);
+    }
+    state.setSoil(zone, data);
+    if (data.status == SoilStatus::Valid)
+        Logger::debug("MUX", "Zone %u RAW=%d moisture=%u%%", zone + 1, raw, data.percent);
+    else Logger::debug("MUX", "Zone %u RAW=%d %s", zone + 1, raw,
+                       !healthy ? "ADC FAULT" : used.editing ? "CAL" : "UNCALIBRATED");
+    if (!used.editing || session.zone != zone) return;
+    using Result = Session::Result;
+    const bool wet = session.step == Session::Step::Wet;
+    const auto result = session.observe(raw, sampledAt);
+    if (result == Result::Idle) return;
+    Logger::debug("CAL", "Zone %u %s %u/%u RAW=%d spread=%d", zone + 1,
+                  wet ? "WET" : "DRY", session.samples, Session::target, raw,
+                  session.high - session.low);
+    switch (result) {
+        case Result::Gap: Logger::event("Пропуск измерения, повторите точку"); break;
+        case Result::Range: Logger::event("АЦП вне диапазона, повторите точку"); break;
+        case Result::Unstable: Logger::event("Нестабильный АЦП, повторите точку"); break;
+        case Result::Span: Logger::event("DRY - WET < 400, повторите WET"); break;
+        case Result::DryReady:
+            Logger::debug("CAL", "DRY=%d, ожидается WET", session.dry);
+            break;
+        case Result::PairReady:
+            if (commit(state, zone, {session.dry, session.wet, true})) {
+                Logger::debug("CAL", "Zone %u saved DRY=%d WET=%d", zone + 1, session.dry, session.wet);
+                finish(state);
+            } else Logger::event("Ошибка NVS, повторите WET или CANCEL");
+            break;
+        default: break;
+    }
+}
+
+bool Calibration::commit(SystemState& state, uint8_t zone, ZoneCalib value) {
     Preferences prefs;
     if (!prefs.begin("calib", false)) return false;
     char key[12];
     snprintf(key, sizeof(key), "zone_%u", zone);
     const bool ok = store(prefs, key, value);
     prefs.end();
-    if (!ok) {
-        Logger::event("Ошибка записи калибровки NVS");
-        return false;
-    }
-    value.revision = current.revision;
-    current = value;
-    state.setSoil(zone, {0, value.editing ? SoilStatus::Calibrating :
-                            value.valid ? SoilStatus::Waiting : SoilStatus::Uncalibrated});
-    char msg[128];
-    snprintf(msg, sizeof(msg), "Зона %u: %s", zone + 1,
-             value.editing ? "режим калибровки" :
-             value.valid ? "калибровка сохранена" : "калибровка сброшена");
-    Logger::event(msg);
+    if (!ok) return false;
+    value.revision = _calib[zone].revision + 1;
+    _calib[zone] = value;
+    state.scaleChanged(zone);
     return true;
 }
 
-bool Calibration::edit(SystemState& state, uint8_t zone, bool active) {
-    if (zone >= Config::ZONES_COUNT) return false;
-    auto value = snapshot(zone);
-    if (!active && !value.editing) return true;
-    value.editing = active;
-    return commit(state, zone, value);
-}
-
-bool Calibration::save(SystemState& state, uint8_t zone, int dry, int wet) {
-    if (zone >= Config::ZONES_COUNT || !validRange(dry, wet)) {
-        Logger::event("Калибровка отклонена: диапазон АЦП или разница DRY и WET");
-        return false;
-    }
-    return commit(state, zone, {dry, wet, true});
-}
-
 bool Calibration::invalidate(SystemState& state, uint8_t zone) {
-    return zone < Config::ZONES_COUNT && commit(state, zone, {});
+    CalibrationLock lock;
+    if (zone >= state.zoneCount() || session.active()) return false;
+    state.calibrationChanged(zone, SoilStatus::Uncalibrated);
+    _calib[zone].valid = false;
+    ++_calib[zone].revision;
+    return commit(state, zone, {});
+}
+
+bool Calibration::eraseTail(SystemState& state, uint8_t count) {
+    CalibrationLock lock;
+    if (session.active() && session.zone >= count) finish(state);
+    nvs_handle_t handle;
+    if (nvs_open("calib", NVS_READWRITE, &handle) != ESP_OK) return false;
+    bool ok = true;
+    for (uint8_t i = count; i < Config::MAX_ZONES; ++i) {
+        const auto revision = _calib[i].revision;
+        health[i] = {};
+        _calib[i] = {};
+        _calib[i].revision = revision + 1;
+        for (const char* prefix : {"valid", "dry", "wet", "zone"}) {
+            char key[12];
+            snprintf(key, sizeof(key), "%s_%u", prefix, i);
+            const auto err = nvs_erase_key(handle, key);
+            if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) ok = false;
+        }
+    }
+    ok = ok && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return ok;
 }

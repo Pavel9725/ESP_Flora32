@@ -1,0 +1,107 @@
+#include "WaterCommand.h"
+#define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
+
+int main() {
+    using P = WateringPlan;
+    using C = P::Command;
+    using R = P::Reply;
+    using A = P::Action;
+    P::Request parsed{};
+    CHECK(parseWaterCommand("WATER_FOR 1 45 10", parsed));
+    CHECK(parsed.zone == 0 && parsed.value == 45 && parsed.id == 10);
+    CHECK(parseWaterCommand("WATER_TO 8 52", parsed) && parsed.zone == 7);
+    CHECK(parseWaterCommand("STOP 1", parsed) && parsed.command == C::Stop);
+    const char* wrong[] = {"WATER_FOR 0 1", "WATER_FOR 9 1", "WATER_FOR 1 -1",
+        "WATER_FOR 1 4294967296", "WATER_TO 1 0", "STOP 2 1", "SET_MODE auto", "WATER_FOR 1 2x"};
+    for (auto text : wrong) CHECK(!parseWaterCommand(text, parsed));
+
+    SoilData soil[Config::MAX_ZONES]{};
+    P p;
+    p.pumpPermit(true);
+    p.waterPermit(UINT64_MAX);
+    CHECK(p.mode() == P::Mode::Auto);
+    for (uint8_t i = 0; i < 3; ++i) CHECK(p.configure(i, ZoneSettings{true}));
+    auto send = [&](P::Request req, uint64_t t) { return p.command(req, t, soil); };
+    auto step = [&](uint64_t t) { return p.step(t, soil, 0); };
+    soil[0] = soil[1] = {30, SoilStatus::Valid, 0};
+    CHECK(step(0).action == A::Open && step(300).action == A::Start);
+    CHECK(send({C::WaterFor, 2, 10}, 450) == R::Rejected);
+    CHECK(send({C::WaterTo, 1, 29}, 450) == R::Rejected);
+    CHECK(step(450).action == A::Idle);
+    CHECK(send({C::WaterFor, 1, 2, 1}, 500) == R::Ok);
+    auto change = step(500);
+    CHECK(change.reason == P::Reason::Switched && change.duration == 200 && change.deferClose);
+    CHECK(step(999).action == A::Idle && step(1000).action == A::Close);
+    soil[1].sampledAt = 5100;
+    CHECK(step(5199).action == A::Idle);
+    change = step(5200);
+    CHECK(change.action == A::Open && change.zone == 1);
+    CHECK(step(5500).action == A::Start && p.manualRunning());
+    CHECK(send({C::WaterFor, 1, 2, 1}, 6000) == R::Duplicate);
+    CHECK(send({C::WaterFor, 2, 10, 2}, 6001) == R::Rejected);
+    CHECK(p.waitMs(7499, soil) == 1);
+    CHECK(step(7500).reason == P::Reason::ManualDone);
+    CHECK(step(8000).action == A::Close && p.outputsIdle());
+    CHECK(p.phase(1, 607499) == P::Phase::Soaking);
+    CHECK(send({C::Stop, 1}, 12500) == R::Ok);
+    CHECK(p.phase(1, 607500) == P::Phase::Ready);
+
+    soil[2] = {30, SoilStatus::Valid, 13000};
+    CHECK(send({C::Manual}, 13000) == R::Ok && step(13000).action == A::Idle);
+    CHECK(send({C::WaterTo, 2, 55, 3}, 13000) == R::Ok);
+    CHECK(step(13000).action == A::Open && step(13300).action == A::Start);
+    soil[2].percent = 55;
+    CHECK(step(13400).reason == P::Reason::ManualDone);
+    CHECK(send({C::EmergencyStop}, 13401) == R::Ok);
+    CHECK(send({C::EmergencyReset}, 13401) == R::Rejected);
+    CHECK(step(13401).action == A::Close && p.emergency());
+    CHECK(send({C::WaterFor, 0, 20}, 14000) == R::Locked);
+    CHECK(send({C::EmergencyReset}, 14000) == R::Ok && !p.emergency());
+    CHECK(p.phase(2, 14000) == P::Phase::Soaking);
+
+    P q;
+    q.pumpPermit(true);
+    q.waterPermit(UINT64_MAX);
+    CHECK(q.configure(0, ZoneSettings{true}) && q.configure(1, ZoneSettings{true}));
+    soil[0] = soil[1] = {15, SoilStatus::Valid, 0};
+    auto cmd = [&](P::Request req, uint64_t t) { return q.command(req, t, soil); };
+    CHECK(cmd({C::Off}, 0) == R::Ok);
+    CHECK(cmd({C::WaterFor, 0, 1}, 0) == R::Locked);
+    CHECK(cmd({C::Manual}, 0) == R::Ok);
+    CHECK(cmd({C::WaterFor, 0, 30, 1}, 0) == R::Ok);
+    CHECK(q.step(0, soil, 0).action == A::Open);
+    CHECK(q.step(300, soil, 0).action == A::Start);
+    CHECK(cmd({C::WaterFor, 1, 30, 2}, 400) == R::Ok);
+    CHECK(q.step(400, soil, 0).reason == P::Reason::Switched);
+    CHECK(cmd({C::Stop, 1}, 500) == R::Ok && !q.pendingStart());
+    CHECK(q.step(900, soil, 0).action == A::Close);
+    soil[1].sampledAt = 6000;
+    CHECK(q.step(6000, soil, 0).action == A::Idle);
+    CHECK(cmd({C::Auto}, 6000) == R::Ok && q.step(6000, soil, 0).action == A::Open);
+    CHECK(q.step(6300, soil, 0).action == A::Start);
+    CHECK(cmd({C::EmergencyStop}, 6400) == R::Ok);
+    change = q.step(6400, soil, 0);
+    CHECK(change.action == A::Stop && !change.deferClose && q.outputsIdle());
+    CHECK(q.step(7000, soil, 0).action == A::Idle);
+    P m;
+    m.pumpPermit(true);
+    m.waterPermit(UINT64_MAX);
+    CHECK(m.configure(0, ZoneSettings{true}));
+    soil[0] = {15, SoilStatus::Valid, 0};
+    CHECK(m.step(0, soil, 0).action == A::Open);
+    CHECK(m.step(300, soil, 0).action == A::Start);
+    CHECK(m.command({C::Manual}, 500, soil) == R::Ok);
+    CHECK(m.step(500, soil, 0).reason == P::Reason::Interrupted);
+    CHECK(m.outputsIdle() && m.phase(0, 600499) == P::Phase::Soaking);
+    soil[0].sampledAt = 600500;
+    CHECK(m.command({C::WaterFor, 0, 20}, 600500, soil) == R::Ok);
+    CHECK(m.step(600500, soil, 0).action == A::Open);
+    CHECK(m.step(600800, soil, 0).action == A::Start);
+    CHECK(m.command({C::Stop, 0}, 601000, soil) == R::Ok);
+    CHECK(m.step(601000, soil, 0).duration == 200);
+    CHECK(m.command({C::Stop, 0}, 606000, soil) == R::Ok);
+    CHECK(m.phase(0, 1201000) == P::Phase::Ready);
+    CHECK(m.command({C::Off}, 606000, soil) == R::Ok);
+    CHECK(m.command({C::WaterFor, 0, 10}, 606000, soil) == R::Locked);
+    return 0;
+}

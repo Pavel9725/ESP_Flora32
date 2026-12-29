@@ -16,5 +16,4 @@ protected:
 private:
     SystemState& _state;
     Adafruit_NeoPixel _strip;
-    bool _blinkState = false;
 };

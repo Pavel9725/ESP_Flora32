@@ -8,9 +8,12 @@ int main() {
     using Reason = WateringPlan::Reason;
     SoilData soil[Config::ZONES_COUNT]{};
     WateringPlan p;
+    p.pumpPermit(true);
+    p.waterPermit(UINT64_MAX);
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) CHECK(p.configure(i, ZoneSettings{true}));
     const uint64_t t = (1ULL << 32) - 100;
     CHECK(p.step(t, soil, 0).action == Action::Idle);
-    soil[0] = {20, SoilStatus::Valid, t - 15000};
+    soil[0] = {20, SoilStatus::Valid, t - Config::SOIL_MAX_AGE_MS};
     CHECK(p.step(t, soil, 0).action == Action::Idle);
     soil[0].sampledAt = t;
     CHECK(p.step(t, soil, 0).action == Action::Open);
@@ -19,13 +22,16 @@ int main() {
     CHECK(p.step(t + 299, soil, 0).action == Action::Idle);
     CHECK(p.step(t + 300, soil, 0).action == Action::Start);
     CHECK(p.phase(0, t + 300) == Phase::Watering);
-    soil[0].sampledAt += 5000;
+    soil[0].sampledAt = t + 20000 - Config::SOIL_ACTIVE_AGE_MS;
     CHECK(p.step(t + 15000, soil, 0).action == Action::Idle);
     CHECK(p.waitMs(t + 19999, soil) == 1);
     auto end = p.step(t + 20000, soil, 0);
     CHECK(end.action == Action::Stop && end.reason == Reason::Stale && end.duration == 19700);
 
     WateringPlan queue;
+    queue.pumpPermit(true);
+    queue.waterPermit(UINT64_MAX);
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) CHECK(queue.configure(i, ZoneSettings{true}));
     uint64_t now = t;
     for (unsigned i = 0; i < Config::ZONES_COUNT; ++i) {
         for (auto& zone : soil) zone = {0, SoilStatus::Valid, now};
@@ -35,19 +41,29 @@ int main() {
         soil[i] = {70, SoilStatus::Valid, now + 1000};
         end = queue.step(now + 1000, soil, 0);
         CHECK(end.reason == Reason::Wet && end.duration == 700);
-        CHECK(queue.step(now + 2999, soil, 0).action == Action::Idle);
-        now += 3000;
+        CHECK(end.deferClose && !queue.outputsIdle());
+        CHECK(queue.step(now + 1499, soil, 0).action == Action::Idle);
+        CHECK(queue.step(now + 1500, soil, 0).action == Action::Close);
+        CHECK(queue.outputsIdle());
+        for (auto& zone : soil) zone.sampledAt = now + 5600;
+        CHECK(queue.step(now + 5699, soil, 0).action == Action::Idle);
+        now += 5700;
     }
     for (auto& zone : soil) zone = {0, SoilStatus::Valid, t + 600999};
     CHECK(queue.phase(0, t + 600999) == Phase::Soaking);
     CHECK(queue.phase(0, t + 601000) == Phase::Ready);
     CHECK(queue.phase(1, t + 601000) == Phase::Soaking);
     CHECK(queue.step(t + 600999, soil, 0).action == Action::Idle);
+    CHECK(queue.step(t + 601000, soil, 0).action == Action::Idle);
+    soil[0].sampledAt = t + 601000;
     CHECK(queue.step(t + 601000, soil, 0).zone == 0);
     end = queue.step(t + 601100, soil, 1);
     CHECK(end.action == Action::Stop && end.reason == Reason::Calibration && end.duration == 0);
 
     WateringPlan limit;
+    limit.pumpPermit(true);
+    limit.waterPermit(UINT64_MAX);
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) CHECK(limit.configure(i, ZoneSettings{true}));
     now = t + 700000;
     for (auto& zone : soil) zone = {10, SoilStatus::Calibrating, now};
     soil[1] = {39, SoilStatus::Valid, now};
@@ -61,6 +77,9 @@ int main() {
     CHECK(end.reason == Reason::Timeout && end.duration == 120000);
 
     WateringPlan fault;
+    fault.pumpPermit(true);
+    fault.waterPermit(UINT64_MAX);
+    for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) CHECK(fault.configure(i, ZoneSettings{true}));
     CHECK(fault.step(now + 120300, soil, 0).zone == 1);
     soil[1].status = SoilStatus::Fault;
     end = fault.step(now + 120600, soil, 2);

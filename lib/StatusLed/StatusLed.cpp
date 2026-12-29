@@ -1,5 +1,6 @@
 #include "StatusLed.h"
 #include "Logger.h"
+#include "ZoneIndicator.h"
 #include "SystemTime.h"
 
 StatusLed::StatusLed(SystemState& state)
@@ -19,56 +20,75 @@ void StatusLed::showCritical() {
 }
 
 void StatusLed::run() {
-    static_assert(Config::LED_COUNT >= Config::ZONES_COUNT + 2, "Missing zone LEDs");
+    using Light = ZoneIndicator::Light;
+    const auto red = _strip.Color(255, 0, 0);
+    const auto blue = _strip.Color(0, 0, 255);
+    const auto green = _strip.Color(0, 255, 0);
+    const auto yellow = _strip.Color(255, 160, 0);
+    const auto purple = _strip.Color(160, 0, 255);
+    const auto white = _strip.Color(50, 50, 50);
     while (true) {
+        const auto now = SystemTime::uptimeMs();
+        const bool blink = (now / 500) % 2;
+        const bool fast = (now / 100) % 2;
+        _strip.clear();
         if (_state.critical) {
-            showCritical();
+            _strip.setPixelColor(0, blink ? red : 0);
+            _strip.show();
             waitMs(Config::LED_UPDATE_MS);
             continue;
         }
-        _blinkState = !_blinkState;
-        const uint32_t red = _strip.Color(255, 0, 0);
-        const uint32_t blinkingRed = _blinkState ? red : _strip.Color(30, 0, 0);
-        const uint32_t blue = _strip.Color(0, 0, 255);
-        const uint32_t blinkingBlue = _blinkState ? blue : 0;
-        const uint32_t purple = _strip.Color(160, 0, 255);
-        const uint32_t yellow = _strip.Color(255, 160, 0);
-        const uint32_t green = _strip.Color(0, 255, 0);
-        const uint32_t white = _strip.Color(50, 50, 50);
-        bool fault = false, missing = false, editing = false;
-        const auto now = SystemTime::uptimeMs();
         const auto frame = _state.ledSnapshot(now);
-        _strip.setPixelColor(1, frame.pump ? _strip.Color(0, 100, 255) : 0);
-        for (uint8_t i = 0; i < Config::ZONES_COUNT; ++i) {
-            const auto& soil = frame.soil[i];
-            uint32_t color = white;
-            switch (soil.at(now)) {
-                case SoilStatus::Waiting: break;
-                case SoilStatus::Calibrating: editing = true; color = purple; break;
-                case SoilStatus::Uncalibrated: missing = true; color = red; break;
-                case SoilStatus::Stale: fault = true; color = blinkingRed; break;
-                case SoilStatus::Fault: fault = true; color = red; break;
-                case SoilStatus::Valid:
-                    switch (frame.phase[i]) {
-                        case WateringPlan::Phase::Watering: color = blue; break;
-                        case WateringPlan::Phase::Soaking:
-                            // Пауза запрещает повторный запуск, но влажная грядка уже в норме.
-                            color = soil.percent < Config::MOISTURE_START_PERCENT ? blinkingBlue : green;
-                            break;
-                        case WateringPlan::Phase::Opening: color = yellow; break;
-                        case WateringPlan::Phase::Ready:
-                            color = soil.percent < Config::MOISTURE_START_PERCENT ? yellow : green;
-                            break;
-                    }
-                    break;
-            }
-            _strip.setPixelColor(i + 2, color);
+        const auto climate = _state.climateSnapshot();
+        const auto& pump = frame.current;
+        const auto pumpColor = pump.fault == PumpFault::OffCurrent ? (fast ? red : 0) :
+            pump.locked ? red :
+            pump.fault == PumpFault::Meter || pump.fault == PumpFault::Unconfigured ? purple :
+            !frame.water.valid() ? (blink ? purple : 0) :
+            !frame.water.allowed() ? (blink ? yellow : 0) :
+            now < pump.retryAt ? (blink ? _strip.Color(255, 55, 0) : 0) :
+            frame.pump ? blue : frame.water.status == WaterStatus::Warning ? yellow : 0;
+        _strip.setPixelColor(FLORA_PROTOTYPE ? 1 : 2, pumpColor);
+#if !FLORA_PROTOTYPE
+        using Link = SystemState::Link;
+        const auto link = _state.link.load();
+        _strip.setPixelColor(1, link == Link::Offline ? red :
+                                link == Link::Wifi ? yellow : (blink ? blue : 0));
+        using Status = ClimateData::Status;
+        switch (climate.status) {
+            case Status::Starting: _strip.setPixelColor(3, white); break;
+            case Status::Valid: _strip.setPixelColor(3, green); break;
+            case Status::Error: _strip.setPixelColor(3, yellow); break;
+            case Status::Fault: _strip.setPixelColor(3, red); break;
+            case Status::Recovering: _strip.setPixelColor(3, blink ? red : 0); break;
         }
-        const bool warning = _state.degraded || !Logger::healthy() || !_state.isClimateValid();
-        const auto system = !_state.isSoilReady() ? white :
-                            fault ? blinkingRed : warning ? _strip.Color(255, 55, 0) :
-                            editing ? purple : missing ? yellow : green;
-        _strip.setPixelColor(0, system);
+#endif
+        bool fault = false;
+        for (uint8_t i = 0; i < frame.count; ++i) {
+            uint32_t color = 0;
+            switch (ZoneIndicator::select(frame.soil[i], frame.phase[i], frame.dry[i], now)) {
+                case Light::Off: break;
+                case Light::Purple: color = purple; break;
+                case Light::FastRed: fault = true; color = fast ? red : 0; break;
+                case Light::Red: fault = true; color = red; break;
+                case Light::BlinkRed: fault = true; color = blink ? red : 0; break;
+                case Light::White: color = white; break;
+                case Light::Blue: color = frame.manual ? _strip.Color(0, 220, 255) : blue; break;
+                case Light::BlinkBlue: color = blink ? blue : 0; break;
+                case Light::Yellow: color = yellow; break;
+                case Light::Green: color = green; break;
+            }
+            _strip.setPixelColor(Config::ZONE_LED_OFFSET + i, color);
+        }
+        const bool warning = _state.degraded || !Logger::healthy() || climate.fault() ||
+                             frame.water.status != WaterStatus::Normal;
+        _strip.setPixelColor(0, !_state.isSoilReady() ? (blink ? white : 0) :
+                             fault ? _strip.Color(255, 55, 0) : warning ? yellow : green);
+#if !FLORA_PROTOTYPE
+        if (!_state.expanderReady) _strip.setPixelColor(0, blink ? red : 0);
+#endif
+        if (pump.locked) _strip.setPixelColor(0, blink ? red : 0);
+        if (frame.emergency) _strip.setPixelColor(0, red);
         _strip.show();
         waitMs(Config::LED_UPDATE_MS);
     }

@@ -18,6 +18,7 @@
 *.bin
 *.hex
 *.map
+*.bundle
 
 # --- Отладка ---
 *.pdb
@@ -25,11 +26,85 @@
 core
 vgcore.*
 
-
-
 # --- Секреты ---
 .env
 .env.*
+secrets/
+.secrets/
+secret.*
+secrets.*
+credentials.*
+*.credentials.*
+*.local.*
+*.local
+*.secret.*
+password*
+passwd.*
+token.*
+tokens.*
+*_token.*
+*_tokens.*
+api_key.*
+api_keys.*
+wifi.*
+wifi/
+*_wifi_*
+*.wifi.*
+wifiCredentials.*
+wifiConfig.*
+secrets_*
+*_secrets.*
+*.secrets.*
+credentials/
+tokens/
+*.token.*
+*.password.*
+*.private.*
+*.key.*
+*.pem.*
+*.p8
+*.pkcs12
+wifi_*
+wifi-*
+*_wifi.*
+wifi/
+*_wifi_*
+*.wifi.*
+wifiCredentials.*
+wifiConfig.*
+secrets_*
+*_secrets.*
+*.secrets.*
+credentials/
+tokens/
+*.token.*
+*.password.*
+*.private.*
+*.key.*
+*.pem.*
+*.p8
+*.pkcs12
+wi-fi.*
+ssid.*
+mqtt_config.*
+mqtt_credentials.*
+identity*.csv
+!/identity.example.csv
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+*.der
+id_rsa*
+id_ed25519*
+id_ecdsa*
+private_key*
+private-key*
+*.priv
+*.nvs
 
 # --- Логи ---
 *.log
@@ -40,3 +115,5 @@ Thumbs.db
 
 .vscode/c_cpp_properties.json
 .vscode/launch.json
+.vscode/settings.json
+.vscode/tasks.json

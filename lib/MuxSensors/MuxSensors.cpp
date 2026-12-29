@@ -7,6 +7,7 @@
 MuxSensors::MuxSensors(SystemState& state) : _state(state) {}
 
 void MuxSensors::begin() {
+    analogReadResolution(12);
     pinMode(Config::MUX_S0, OUTPUT);
     pinMode(Config::MUX_S1, OUTPUT);
     pinMode(Config::MUX_S2, OUTPUT);
@@ -36,59 +37,43 @@ int MuxSensors::readFilteredADC(uint8_t ch) {
         values[i] = analogRead(Config::MUX_SIG);
     }
 
-    // Сортировка вставками
-    for (uint8_t i = 1; i < Config::MUX_SAMPLES; i++) {
-        int key = values[i];
-        int j = i - 1;
-        while (j >= 0 && values[j] > key) {
-            values[j + 1] = values[j];
-            j--;
-        }
-        values[j + 1] = key;
-    }
-
-    // Медиана — центральный элемент отсортированного массива
-    return values[Config::MUX_SAMPLES / 2];
+    return SoilSampling::median(values);
 }
 
 void MuxSensors::run() {
-    Logger::debug("MUX", "Задача опроса датчиков почвы запущена на ядре %d", xPortGetCoreID());
-
-    while (true) {
-        Logger::debug("MUX", "--- Старт цикла замера почвы ---");
-        digitalWrite(Config::MUX_PWR, HIGH);
-        vTaskDelay(ticks(Config::SENSOR_WARMUP_MS));
-
-        for (uint8_t i = 0; i < Config::ZONES_COUNT; i++) {
+    uint64_t last[Config::MAX_ZONES]{};
+    uint32_t revisions[Config::MAX_ZONES]{};
+    bool sampled[Config::MAX_ZONES]{};
+    for (;;) {
+        const auto now = SystemTime::uptimeMs();
+        Calibration::tick(_state, now);
+        const bool watering = _state.fastSoilPoll();
+        const auto count = _state.zoneCount();
+        bool powered = false;
+        bool fullScan = true;
+        for (uint8_t i = 0; i < count; ++i) {
             const auto calib = Calibration::snapshot(i);
-            int raw = readFilteredADC(i);
-
-            const auto sampledAt = SystemTime::uptimeMs();
-            char reading[160];
-            // Для калибровки нужен код АЦП даже при заблокированном поливе.
-            const bool inRange = raw >= Config::SOIL_RAW_MIN_VALID &&
-                                 raw <= Config::SOIL_RAW_MAX_VALID;
-            if (calib.editing || !calib.valid || !inRange) {
-                const auto status = inRange ? SoilStatus::Waiting : SoilStatus::Fault;
-                if (!Calibration::publish(_state, i, calib, {0, status})) continue;
-                snprintf(reading, sizeof(reading), "Канал %d (Зона %d): RAW=%d | %s%sполив запрещён",
-                         i, i + 1, raw, calib.editing ? "калибровка | " : calib.valid ? "" : "нет калибровки | ",
-                         inRange ? "" : "АЦП вне диапазона | ");
-            } else {
-                int percent = map(raw, calib.dry, calib.wet, 0, 100);
-                percent = constrain(percent, 0, 100);
-                if (!Calibration::publish(_state, i, calib, {static_cast<uint8_t>(percent), SoilStatus::Valid, sampledAt})) continue;
-                snprintf(reading, sizeof(reading), "Канал %d (Зона %d): RAW=%d | влажность=%d%%",
-                         i, i + 1, raw, percent);
+            const auto period = calib.editing ? Config::SOIL_CALIB_INTERVAL_MS :
+                                watering ? Config::SOIL_ACTIVE_INTERVAL_MS :
+                                           Config::SOIL_POLL_INTERVAL_MS;
+            if (sampled[i] && revisions[i] == calib.revision && now - last[i] < period) {
+                fullScan = false;
+                continue;
             }
-
-            Logger::reading(reading);
+            if (!powered) {
+                digitalWrite(Config::MUX_PWR, HIGH);
+                waitMs(Config::SENSOR_WARMUP_MS);
+                powered = true;
+            }
+            if (i >= _state.zoneCount()) break;
+            const auto raw = readFilteredADC(i);
+            last[i] = now;
+            sampled[i] = true;
+            revisions[i] = calib.revision;
+            Calibration::publish(_state, i, calib, raw, SystemTime::uptimeMs());
         }
-
-        _state.setSoilCycleComplete();
-
-        digitalWrite(Config::MUX_PWR, LOW);
-        Logger::debug("MUX", "Питание датчиков ВЫКЛ. Пауза %lu сек.", Config::SOIL_POLL_INTERVAL_MS / 1000);
-        waitMs(Config::SOIL_POLL_INTERVAL_MS);
+        if (powered) digitalWrite(Config::MUX_PWR, LOW);
+        if (fullScan) _state.setSoilCycleComplete();
+        waitMs(25);
     }
 }

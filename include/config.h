@@ -2,17 +2,49 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifndef FLORA_DEBUG
+#define FLORA_DEBUG 0
+#endif
+#ifndef FLORA_PROTOTYPE
+#define FLORA_PROTOTYPE 0
+#endif
+
 namespace Config {
-    
-    // Настройки логирования
-    constexpr bool DEBUG_ENABLED = true;          // Вкл/выкл подробную отладку
-    constexpr size_t RAM_LOG_LINES = 50;          // Кол-во строк отладки в RAM для скрытого меню
-    constexpr size_t MAX_HISTORY_SIZE = 51200;    // Макс. размер файла истории на Flash (50 КБ)
+    constexpr bool DEBUG_ENABLED = FLORA_DEBUG;
+    constexpr uint8_t MAX_ZONES = 8;
+    constexpr uint8_t DEFAULT_ZONES = 4;
+    constexpr uint8_t ZONES_COUNT = DEFAULT_ZONES;
+    constexpr uint8_t ZONE_LED_OFFSET = FLORA_PROTOTYPE ? 2 : 4;
+    constexpr bool validZoneCount(unsigned n) { return n >= 1 && n <= MAX_ZONES; }
+    static_assert(validZoneCount(DEFAULT_ZONES), "Invalid zone count");
 
-    // Количество зон полива (датчиков почвы и клапанов)
-    constexpr uint8_t ZONES_COUNT = 4;
+    namespace Tasks {
+        constexpr int networkCore = 0, controlCore = 1;
+        constexpr unsigned network = 2, current = 6, irrigation = 5, water = 2, soil = 3, climate = 2, led = 1;
+    }
 
-    constexpr uint32_t SOIL_MAX_AGE_MS = 15000;
+    // Включить только после проверки типа датчика и распиновки платы.
+    constexpr int WATER_TRIG_PIN = -1;
+    constexpr int WATER_ECHO_PIN = -1;
+    constexpr uint32_t WATER_ECHO_TIMEOUT_US = 30000;
+    constexpr uint32_t CURRENT_IDLE_MS = 1000;
+    constexpr uint32_t CURRENT_RUN_MS = 20;
+    constexpr uint32_t CURRENT_IDLE_AGE_MS = 2000;
+    constexpr uint32_t CURRENT_RUN_AGE_MS = 100;
+    constexpr uint32_t CURRENT_STABLE_MS = 30000;
+    constexpr uint32_t WATER_IDLE_MS = 10000;
+    constexpr uint32_t WATER_ACTIVE_MS = 1000;
+    constexpr uint32_t WATER_IDLE_MAX_AGE_MS = 15000;
+    constexpr uint32_t WATER_ACTIVE_MAX_AGE_MS = 2500;
+    constexpr uint32_t SOIL_MAX_AGE_MS = 45000;
+    constexpr uint32_t SOIL_ACTIVE_AGE_MS = 5000;
+    constexpr int CALIBRATION_SPREAD = 40;
+    constexpr uint32_t CALIBRATION_TIMEOUT_MS = 600000;
+    constexpr uint32_t VALVE_CLOSE_DELAY_MS = 500;
+    constexpr uint32_t SERVICE_KEEPALIVE_MS = 5000;
+    constexpr uint32_t SERVICE_LOSS_MS = 15000;
+    constexpr uint32_t SERVICE_LIMIT_MS = 120000;
+    constexpr uint32_t PUMP_RESTART_MS = 5000;
     constexpr uint32_t ZONE_SWITCH_DELAY_MS = 2000;
     constexpr uint32_t STACK_CHECK_MS = 60000;
     constexpr uint32_t STACK_WARN_BYTES = 512;
@@ -28,13 +60,23 @@ namespace Config {
 
     // Исполнительные механизмы (MOSFET)
     constexpr uint8_t PUMP_PIN = 18;
-    constexpr uint8_t VALVE_PINS[ZONES_COUNT] = {19, 23, 32, 33};
+#if FLORA_PROTOTYPE
+    constexpr uint8_t VALVE_PINS[] = {19, 23, 32, 33};
+    static_assert(ZONES_COUNT == sizeof(VALVE_PINS), "Prototype has four valves");
+#endif
 
-    // Датчик климата I2C (SHT31)
+    // Общая шина SHT41 и PCF8574. A2, A1, A0 по умолчанию на GND.
+    constexpr uint32_t I2C_HZ = 100000;
+    constexpr uint16_t I2C_TIMEOUT_MS = 25;
+    constexpr uint32_t PCF_POLL_MS = 50;
+    constexpr uint32_t PCF_MAX_AGE_MS = 150;
+    constexpr uint32_t PCF_IDLE_MS = 500;
+    constexpr unsigned PCF_ADDR = 0x20;
+    static_assert(PCF_ADDR >= 0x20 && PCF_ADDR <= 0x27, "Expected PCF8574 address");
     constexpr uint8_t I2C_SDA  = 21;
     constexpr uint8_t I2C_SCL  = 22;
     constexpr uint8_t SHT_ADDR = 0x44;
-    constexpr uint8_t CLIMATE_MAX_ERRORS = 3;   // 3 подряд NaN = датчик мёртв
+    constexpr uint8_t CLIMATE_MAX_ERRORS = 3;   // Порог предупреждения и повторной инициализации
 
 
     // Калибровка емкостных датчиков (значения АЦП от 0 до 4095)
@@ -43,19 +85,16 @@ namespace Config {
     constexpr int SOIL_RAW_MIN_VALID = 200;    // ниже — Обрыв/КЗ
     constexpr int SOIL_RAW_MAX_VALID = 4000;   // выше — Обрыв/КЗ/помеха
 
-    // Настройки автополива
-    constexpr uint8_t MOISTURE_START_PERCENT = 40;     // Включаем полив, если влажность ниже (%)
-    constexpr uint8_t MOISTURE_STOP_PERCENT  = 70;     // Выключаем полив, когда достигли (%)
-    constexpr uint32_t MAX_WATERING_MS       = 120000; // Защита: макс. полив 2 минуты
-    constexpr uint32_t WATERING_COOLDOWN     = 600000; // Пауза после полива 10 минут
-
-    // Время задержки включения наноса после открытия клапана
+    // Пороги и длительность полива задаются отдельно в ZoneSettings.
+    // Время задержки включения насоса после открытия клапана
     constexpr uint32_t PUMP_START_DELAY_MS = 300;  // клапан открывается ~100–300 мс
 
 
     // Интервалы опроса и тайминги (в миллисекундах)
-    constexpr uint32_t SOIL_POLL_INTERVAL_MS    = 5000; // Опрос почвы каждые 5 сек
-    constexpr uint32_t CLIMATE_POLL_INTERVAL_MS = 3000; // Опрос воздуха каждые 3 сек
+    constexpr uint32_t SOIL_POLL_INTERVAL_MS = 30000;
+    constexpr uint32_t SOIL_ACTIVE_INTERVAL_MS = 2000;
+    constexpr uint32_t SOIL_CALIB_INTERVAL_MS = 1000;
+    constexpr uint32_t CLIMATE_POLL_INTERVAL_MS = FLORA_PROTOTYPE ? 3000 : 5000;
     constexpr uint32_t IRRIG_CHECK_INTERVAL_MS  = 1000; // Проверка клапанов каждую 1 сек
     constexpr uint32_t SENSOR_WARMUP_MS         = 200;  // Прогрев датчиков после подачи питания
     constexpr uint32_t MUX_SETTLE_MS            = 15;   // Стабилизация сигнала на 10м кабеле
@@ -63,9 +102,9 @@ namespace Config {
 
     // Адресная светодиодная лента
     constexpr uint8_t LED_PIN            = 4;   // Свободный безопасный пин
-    constexpr uint8_t LED_COUNT          = 6;   // 0: Система, 1: Насос, 2..5: Грядки 1..4
+    constexpr uint8_t LED_COUNT = ZONE_LED_OFFSET + MAX_ZONES;
     constexpr uint8_t LED_BRIGHTNESS     = 40;  // Яркость (0..255), 40 достаточно и не слепит
-    constexpr uint32_t LED_UPDATE_MS     = 250; // Обновление анимации 4 раза в секунду
+    constexpr uint32_t LED_UPDATE_MS = 100;
 
 
 

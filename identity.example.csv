@@ -1,0 +1,7 @@
+key,type,encoding,value
+factory,namespace,,
+device_id,data,u32,REPLACE_WITH_POSITIVE_NUMBER
+ssid,data,string,REPLACE_WITH_SSID
+password,data,string,REPLACE_WITH_PASSWORD
+ntp,data,string,pool.ntp.org
+timezone,data,string,NOVT-7

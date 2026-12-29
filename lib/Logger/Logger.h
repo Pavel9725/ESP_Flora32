@@ -1,10 +1,10 @@
 #pragma once
 #include <Arduino.h>
-#include <LittleFS.h>
 #include "config.h"
 
 class Logger {
 public:
+#if FLORA_DEBUG
     static bool begin();
     static bool healthy();
     static TaskHandle_t handle();
@@ -12,17 +12,14 @@ public:
     static void debug(const char* tag, const char* format, ...);
     static void event(const char* eventText);
 
-    static String getDebugLogs();
-    static String getWateringHistory();
-    static void clearHistory();
-
 private:
-    static SemaphoreHandle_t _mutex;
-    static String _ramBuffer[Config::RAM_LOG_LINES];
-    static size_t _ramHead;
-    static bool _fsReady;
-
     static void run(void*);
-    static void append(uint64_t ms, const char* text);
-    static void rotateHistoryIfNeeded();
+#else
+    static bool begin() { return true; }
+    static bool healthy() { return true; }
+    static TaskHandle_t handle() { return nullptr; }
+    static void reading(const char*) {}
+    static void debug(const char*, const char*, ...) {}
+    static void event(const char*) {}
+#endif
 };
